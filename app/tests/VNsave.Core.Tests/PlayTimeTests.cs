@@ -15,8 +15,11 @@ public sealed class PlayTimeTests
         await pc2.RecordAsync(game.Definition.GameId, started.AddDays(1), TimeSpan.FromMinutes(30));
         await pc1.RecordAsync(game.Definition.GameId, started, TimeSpan.FromMilliseconds(300)); // Under a second is not a session.
         Assert.Single(pc1.Pending([game.Definition.GameId]));
+        var listedBefore = new CloudCatalog(client); await listedBefore.RefreshAsync(); // Read before sending, as the save upload does.
         await pc1.FlushAsync(game.Definition.GameId); await pc2.FlushAsync(game.Definition.GameId);
         Assert.Empty(pc1.Pending([game.Definition.GameId]));
+        // The session just sent is no longer pending and not in the earlier listing, but still counts.
+        Assert.Equal(TimeSpan.FromMinutes(90), PlayTimeLog.Totals(listedBefore.PlayTimeFiles.Concat(pc1.Pending([game.Definition.GameId])).Concat(pc1.Sent))[game.Definition.GameId].Total);
         Assert.Equal(2, handler.Files.Keys.Count(k => k.Contains("/playtime/", StringComparison.OrdinalIgnoreCase)));
         var catalog = new CloudCatalog(client);
         await catalog.RefreshAsync();

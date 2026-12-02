@@ -473,7 +473,8 @@ public sealed partial class MainForm : Form
     {
         if (IsDisposed) return;
         var local = runtime.Repository.Library.Games;
-        var totals = PlayTimeLog.Totals((runtime.Catalog?.PlayTimeFiles ?? []).Concat(runtime.PlayTime?.Pending(local.Select(g => g.Definition.GameId)) ?? []));
+        var totals = PlayTimeLog.Totals((runtime.Catalog?.PlayTimeFiles ?? []).Concat(runtime.PlayTime?.Pending(local.Select(g => g.Definition.GameId)) ?? [])
+            .Concat(runtime.PlayTime?.Sent ?? []));
         rows.Clear();
         foreach (var cloud in (runtime.Catalog?.Games ?? []).Concat(local.Select(g => g.Definition)).DistinctBy(g => g.GameId))
         {

@@ -11,7 +11,12 @@ public sealed record PlayTotal(TimeSpan Total, DateTimeOffset LastPlayedUtc);
 // seconds are part of the file name, so the totals of both PCs come from the folder listing without downloads.
 public sealed partial class PlayTimeLog(DropboxClient client, LocalRepository repository)
 {
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(string GameId, string Name)> sent = new();
     private string PendingDirectory(string gameId) { LocalRepository.ValidateGameId(gameId); return Path.Combine(repository.Root, "playtime", gameId); }
+
+    // Sessions sent during this run. A sent session leaves the pending folder, and the cloud listing may have been read
+    // before it was sent (the save upload refreshes it first), so the totals count these until the next listing does.
+    public IEnumerable<(string GameId, string Name)> Sent => sent.ToArray();
 
     public async Task RecordAsync(string gameId, DateTimeOffset startedUtc, TimeSpan duration, CancellationToken ct = default)
     {
@@ -28,6 +33,7 @@ public sealed partial class PlayTimeLog(DropboxClient client, LocalRepository re
         foreach (string path in PendingFiles(gameId))
         {
             await client.UploadBytesAsync(LocalRepository.RemoteGame(gameId) + "/playtime/" + Path.GetFileName(path), await File.ReadAllBytesAsync(path, ct), ct);
+            sent.Enqueue((gameId, Path.GetFileName(path)));
             File.Delete(path);
         }
     }

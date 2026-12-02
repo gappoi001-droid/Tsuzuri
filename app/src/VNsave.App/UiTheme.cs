@@ -4,186 +4,339 @@ using Microsoft.Win32;
 
 namespace VNsave.App;
 
-internal sealed record Palette(Color Background, Color Surface, Color Ink, Color Muted, Color Line, Color Accent, Color OnAccent,
-    Color AccentHover, Color AccentPressed, Color Selection, Color SelectionPressed,
-    Color Green, Color GreenBack, Color Amber, Color AmberBack, Color Red, Color RedBack);
+internal interface IThemeable
+{
+    void ApplyTheme();
+}
+
+internal sealed record Palette(
+    Color Background,
+    Color Surface,
+    Color SurfaceAlt,
+    Color Hover,
+    Color Ink,
+    Color Muted,
+    Color Line,
+    Color LineStrong,
+    Color Accent,
+    Color OnAccent,
+    Color AccentHover,
+    Color AccentPressed,
+    Color AccentText,
+    Color AccentSoft,
+    Color AccentSoftHover,
+    Color Green,
+    Color GreenBack,
+    Color Amber,
+    Color AmberBack,
+    Color Red,
+    Color RedBack);
 
 internal static class UiTheme
 {
-    public static readonly Palette Light = new(Color.FromArgb(245, 246, 250), Color.White, Color.FromArgb(32, 38, 56), Color.FromArgb(101, 110, 130),
-        Color.FromArgb(226, 230, 239), Color.FromArgb(83, 72, 199), Color.White, Color.FromArgb(69, 58, 178), Color.FromArgb(58, 48, 154),
-        Color.FromArgb(238, 236, 253), Color.FromArgb(222, 218, 247), Color.FromArgb(29, 112, 86), Color.FromArgb(230, 244, 236),
-        Color.FromArgb(147, 91, 17), Color.FromArgb(255, 244, 222), Color.FromArgb(173, 58, 70), Color.FromArgb(252, 235, 237));
-    // Every text color keeps at least 4.5:1 against the backgrounds it is drawn on.
-    public static readonly Palette Night = new(Color.FromArgb(24, 26, 33), Color.FromArgb(33, 36, 46), Color.FromArgb(230, 232, 240), Color.FromArgb(150, 158, 178),
-        Color.FromArgb(55, 60, 75), Color.FromArgb(146, 136, 250), Color.FromArgb(22, 20, 44), Color.FromArgb(164, 155, 252), Color.FromArgb(128, 118, 236),
-        Color.FromArgb(46, 43, 78), Color.FromArgb(58, 54, 96), Color.FromArgb(104, 206, 160), Color.FromArgb(27, 54, 45),
-        Color.FromArgb(236, 182, 96), Color.FromArgb(60, 47, 24), Color.FromArgb(244, 134, 146), Color.FromArgb(66, 33, 40));
+    // Harmonized with Tsuzuri's icon emblem (#40375F deep muted plum-indigo + #F6F3EB warm ivory).
+    // Every foreground/background pair maintains WCAG AA (>= 4.5:1) contrast.
+    public static readonly Palette Light = new(
+        Background: Color.FromArgb(245, 244, 248),      // #F5F4F8 warm alabaster slate
+        Surface: Color.FromArgb(255, 255, 255),         // #FFFFFF elevated card
+        SurfaceAlt: Color.FromArgb(247, 246, 251),      // #F7F6FB recessed tile / input
+        Hover: Color.FromArgb(241, 239, 248),           // #F1EFF8 subtle row/button hover
+        Ink: Color.FromArgb(30, 28, 46),                // #1E1C2E deep indigo-charcoal
+        Muted: Color.FromArgb(100, 98, 122),            // #64627A calm slate-plum
+        Line: Color.FromArgb(229, 227, 238),            // #E5E3EE hairline divider
+        LineStrong: Color.FromArgb(208, 205, 224),      // #D0CDE0 crisp control border
+        Accent: Color.FromArgb(76, 66, 120),            // #4C4278 Tsuzuri plum-indigo
+        OnAccent: Color.FromArgb(250, 249, 245),        // #FAF9F5 warm ivory
+        AccentHover: Color.FromArgb(63, 54, 102),       // #3F3666
+        AccentPressed: Color.FromArgb(51, 43, 84),      // #332B54
+        AccentText: Color.FromArgb(76, 66, 120),        // #4C4278 accent ink on light
+        AccentSoft: Color.FromArgb(236, 234, 247),      // #ECEAF7 selected row / tint
+        AccentSoftHover: Color.FromArgb(225, 222, 242), // #E1DEF2
+        Green: Color.FromArgb(25, 111, 82),             // #196F52
+        GreenBack: Color.FromArgb(228, 245, 238),       // #E4F5EE
+        Amber: Color.FromArgb(148, 88, 16),             // #945810
+        AmberBack: Color.FromArgb(253, 243, 224),       // #FDF3E0
+        Red: Color.FromArgb(176, 48, 64),               // #B03040
+        RedBack: Color.FromArgb(253, 235, 238));        // #FDEBEE
+
+    public static readonly Palette Night = new(
+        Background: Color.FromArgb(20, 19, 27),         // #14131B deep night-indigo
+        Surface: Color.FromArgb(29, 28, 39),            // #1D1C27 elevated dark card
+        SurfaceAlt: Color.FromArgb(37, 36, 51),         // #252433 recessed tile / input
+        Hover: Color.FromArgb(42, 41, 58),              // #2A293A gentle hover
+        Ink: Color.FromArgb(236, 234, 242),             // #ECEAF2 soft warm off-white
+        Muted: Color.FromArgb(152, 149, 174),           // #9895AE calm lavender-gray
+        Line: Color.FromArgb(48, 46, 66),               // #302E42 hairline divider
+        LineStrong: Color.FromArgb(66, 63, 90),         // #423F5A crisp control border
+        Accent: Color.FromArgb(104, 90, 184),           // #685AB8 calm rich wisteria-indigo (5.4:1 with OnAccent)
+        OnAccent: Color.FromArgb(250, 249, 245),        // #FAF9F5 warm ivory
+        AccentHover: Color.FromArgb(118, 104, 199),     // #7668C7
+        AccentPressed: Color.FromArgb(90, 76, 166),     // #5A4CA6
+        AccentText: Color.FromArgb(182, 172, 248),      // #B6ACF8 high-legibility accent text on dark
+        AccentSoft: Color.FromArgb(44, 41, 69),         // #2C2945 selected row / tint
+        AccentSoftHover: Color.FromArgb(53, 49, 82),    // #353152
+        Green: Color.FromArgb(106, 210, 163),           // #6AD2A3
+        GreenBack: Color.FromArgb(25, 53, 44),          // #19352C
+        Amber: Color.FromArgb(240, 186, 101),           // #F0BA65
+        AmberBack: Color.FromArgb(59, 45, 24),          // #3B2D18
+        Red: Color.FromArgb(242, 138, 150),             // #F28A96
+        RedBack: Color.FromArgb(63, 31, 38));           // #3F1F26
+
     public static Palette Current { get; private set; } = Light;
     public static bool Dark => Current == Night;
+
     public static Color Background => Current.Background;
     public static Color Surface => Current.Surface;
+    public static Color SurfaceAlt => Current.SurfaceAlt;
+    public static Color Hover => Current.Hover;
     public static Color Ink => Current.Ink;
     public static Color Muted => Current.Muted;
     public static Color Line => Current.Line;
+    public static Color LineStrong => Current.LineStrong;
     public static Color Accent => Current.Accent;
     public static Color OnAccent => Current.OnAccent;
-    public static Color Selection => Current.Selection;
+    public static Color AccentText => Current.AccentText;
+    public static Color Selection => Current.AccentSoft;
     public static Color Green => Current.Green;
     public static Color Amber => Current.Amber;
     public static Color Red => Current.Red;
+
     public static readonly Icon AppIcon = new(Resource("Tsuzuri.ico"));
     public static readonly Image AppImage = new Icon(Resource("Tsuzuri.ico"), 64, 64).ToBitmap();
+    public static readonly Image AppImageSmall = new Icon(Resource("Tsuzuri.ico"), 32, 32).ToBitmap();
 
-    public static Stream Resource(string name) => typeof(UiTheme).Assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException(name + " is not embedded.");
+    public static Stream Resource(string name) =>
+        typeof(UiTheme).Assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException(name + " is not embedded.");
 
-    // The choice is kept per PC beside games.json; until one is made, the Windows app mode decides.
+    // Per-PC theme preference beside games.json; falls back to Windows app mode when unset.
     private static string PreferencePath(string root) => Path.Combine(root, "theme.txt");
+
     public static void Load(string root)
     {
         bool dark;
         try { dark = File.ReadAllText(PreferencePath(root)).Trim() == "dark"; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { dark = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0; }
+        {
+            dark = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
+        }
         Current = dark ? Night : Light;
     }
+
     public static void Toggle(string root)
     {
         Current = Dark ? Light : Night;
-        // A failed write only means the next start asks Windows again.
         try { File.WriteAllText(PreferencePath(root), Dark ? "dark" : "light"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     public static Font Font(float size = 10, FontStyle style = FontStyle.Regular) => new("Yu Gothic UI", size, style);
+
     public static Label Label(string text, float size = 10, Color? color = null, bool bold = false) => new()
     {
-        Text = text, AutoSize = true, ForeColor = color ?? Ink, BackColor = Color.Transparent,
-        Font = Font(size, bold ? FontStyle.Bold : FontStyle.Regular), Margin = new(0), UseMnemonic = false
+        Text = text,
+        AutoSize = true,
+        ForeColor = color ?? Ink,
+        BackColor = Color.Transparent,
+        Font = Font(size, bold ? FontStyle.Bold : FontStyle.Regular),
+        Margin = new(0),
+        UseMnemonic = false
     };
-    public static Button Button(string text, bool primary = false)
+
+    public static RoundedButton Button(string text, ButtonVariant variant = ButtonVariant.Secondary, UiIcon icon = UiIcon.None) => new()
     {
-        var button = new Button
-        {
-        Text = text, AutoSize = false, Size = new(132, 40), FlatStyle = FlatStyle.Flat,
-        FlatAppearance = { BorderSize = primary ? 0 : 1, BorderColor = Line,
-            MouseOverBackColor = primary ? Current.AccentHover : Selection,
-            MouseDownBackColor = primary ? Current.AccentPressed : Current.SelectionPressed },
-        BackColor = primary ? Accent : Surface, ForeColor = primary ? OnAccent : Ink,
-        Font = Font(10, primary ? FontStyle.Bold : FontStyle.Regular), Cursor = Cursors.Hand,
-        Margin = new(0), UseVisualStyleBackColor = false
-        };
-        if (primary) button.EnabledChanged += (_, _) =>
-        {
-            button.BackColor = button.Enabled ? Accent : Selection;
-            button.ForeColor = button.Enabled ? OnAccent : Muted;
-        };
-        return button;
-    }
+        Text = text,
+        Variant = variant,
+        Glyph = icon,
+        Size = new(132, 38),
+        Font = Font(9.5f, variant == ButtonVariant.Primary ? FontStyle.Bold : FontStyle.Regular)
+    };
+
     public static void Grid(DataGridView grid)
     {
-        grid.Dock = DockStyle.Fill; grid.BackgroundColor = Surface; grid.BorderStyle = BorderStyle.None;
-        grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false; grid.AllowUserToResizeRows = false;
-        grid.AllowUserToResizeColumns = false; grid.RowHeadersVisible = false; grid.MultiSelect = false;
-        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect; grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-        grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal; grid.GridColor = Line;
-        grid.EnableHeadersVisualStyles = false; grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-        grid.ColumnHeadersHeight = 38; grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-        grid.ColumnHeadersDefaultCellStyle = new() { BackColor = Surface, ForeColor = Muted, Font = Font(9), Padding = new(8, 0, 0, 0), SelectionBackColor = Surface };
-        grid.DefaultCellStyle = new() { BackColor = Surface, ForeColor = Ink, Font = Font(),
-            SelectionBackColor = Selection, SelectionForeColor = Ink, Padding = new(8, 0, 8, 0), NullValue = "" };
-        grid.RowTemplate.Height = 68;
+        grid.Dock = DockStyle.Fill;
+        grid.BackgroundColor = Surface;
+        grid.BorderStyle = BorderStyle.None;
+        grid.AllowUserToAddRows = false;
+        grid.AllowUserToDeleteRows = false;
+        grid.AllowUserToResizeRows = false;
+        grid.AllowUserToResizeColumns = false;
+        grid.RowHeadersVisible = false;
+        grid.MultiSelect = false;
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        grid.GridColor = Line;
+        grid.EnableHeadersVisualStyles = false;
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersHeight = 34;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        grid.ColumnHeadersDefaultCellStyle = new()
+        {
+            BackColor = Surface,
+            ForeColor = Muted,
+            Font = Font(8.5f, FontStyle.Bold),
+            Padding = new(8, 0, 0, 0),
+            SelectionBackColor = Surface,
+            SelectionForeColor = Muted
+        };
+        grid.DefaultCellStyle = new()
+        {
+            BackColor = Surface,
+            ForeColor = Ink,
+            Font = Font(9.5f),
+            SelectionBackColor = Selection,
+            SelectionForeColor = Ink,
+            Padding = new(8, 0, 8, 0),
+            NullValue = ""
+        };
+        grid.RowTemplate.Height = 72;
         grid.ShowCellToolTips = true;
     }
+
     public static ContextMenuStrip Menu()
     {
-        var menu = new ContextMenuStrip { Font = Font(), BackColor = Surface, ForeColor = Ink, ShowImageMargin = false, Padding = new(4) };
-        MenuRenderer(menu);
+        var menu = new ContextMenuStrip
+        {
+            Font = Font(9.5f),
+            BackColor = Surface,
+            ForeColor = Ink,
+            ShowImageMargin = false,
+            Padding = new(5),
+            Renderer = new TsuzuriMenuRenderer()
+        };
         return menu;
     }
-    // The default menu renderer highlights with the light Windows colors, which hide light text.
-    // WinForms' own dark mode is not used: it redraws flat buttons in its own style.
-    private static void MenuRenderer(ToolStrip strip)
+
+    public static void ApplyMenuTheme(ToolStrip strip)
     {
-        if (Dark) strip.Renderer = new NightMenuRenderer();
-        else strip.RenderMode = ToolStripRenderMode.ManagerRenderMode;
+        strip.BackColor = Surface;
+        strip.ForeColor = Ink;
+        strip.Renderer = new TsuzuriMenuRenderer();
+        foreach (ToolStripItem item in strip.Items)
+        {
+            if (item is ToolStripMenuItem menuItem && menuItem.HasDropDownItems)
+            {
+                menuItem.DropDown.BackColor = Surface;
+                menuItem.DropDown.ForeColor = Ink;
+                menuItem.DropDown.Renderer = new TsuzuriMenuRenderer();
+            }
+        }
     }
-    private sealed class NightMenuRenderer() : ToolStripProfessionalRenderer(new MenuColors())
+
+    private sealed class TsuzuriMenuRenderer() : ToolStripProfessionalRenderer(new MenuColors())
     {
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using var brush = new SolidBrush(Surface);
+            e.Graphics.FillRectangle(brush, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using var pen = new Pen(LineStrong);
+            e.Graphics.DrawRectangle(pen, 0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+        }
+
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
             if (!e.Item.Selected || !e.Item.Enabled) return;
-            using var brush = new SolidBrush(Selection);
-            e.Graphics.FillRectangle(brush, new Rectangle(2, 0, e.Item.Width - 4, e.Item.Height));
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var rect = new RectangleF(3, 1, e.Item.Width - 6, e.Item.Height - 2);
+            using var path = UiGraphics.RoundRect(rect, 6);
+            using var brush = new SolidBrush(Hover);
+            e.Graphics.FillPath(brush, path);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using var pen = new Pen(Line);
+            e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            if (!e.Item.Enabled) e.TextColor = Muted;
+            else if (e.TextColor.ToArgb() != Red.ToArgb() && e.TextColor.ToArgb() != Light.Red.ToArgb() && e.TextColor.ToArgb() != Night.Red.ToArgb())
+                e.TextColor = Ink;
+            else e.TextColor = Red;
+            base.OnRenderItemText(e);
         }
     }
+
     private sealed class MenuColors : ProfessionalColorTable
     {
         public override Color ToolStripDropDownBackground => Surface;
-        public override Color MenuBorder => Line;
-        public override Color MenuItemBorder => Selection;
-        public override Color MenuItemSelected => Selection;
+        public override Color MenuBorder => LineStrong;
+        public override Color MenuItemBorder => Hover;
+        public override Color MenuItemSelected => Hover;
         public override Color SeparatorDark => Line;
         public override Color SeparatorLight => Surface;
         public override Color ImageMarginGradientBegin => Surface;
         public override Color ImageMarginGradientMiddle => Surface;
         public override Color ImageMarginGradientEnd => Surface;
     }
-    public static (Color Fore, Color Back) StatusColors(string text) => text switch
+
+    public static (Color Fore, Color Back, Color Dot) StatusColors(string text) => text switch
     {
-        "準備完了" => (Green, Current.GreenBack),
-        "未送信あり" => (Amber, Current.AmberBack),
-        "エラー" or "実行ファイル不明" => (Red, Current.RedBack),
-        "プレイ中" or "同期中" => (Accent, Selection),
-        _ => (Muted, Background)
+        "準備完了" => (Green, Current.GreenBack, Green),
+        "未送信あり" => (Amber, Current.AmberBack, Amber),
+        "エラー" or "実行ファイル不明" => (Red, Current.RedBack, Red),
+        "プレイ中" or "同期中" => (AccentText, Selection, AccentText),
+        _ => (Muted, SurfaceAlt, Muted)
     };
 
-    // Title and scroll bars are drawn by Windows, so they follow the palette once the window exists.
     public static void Window(Form form)
     {
         form.HandleCreated += (_, _) => { if (Dark) TitleBar(form); };
         form.Shown += (_, _) => { if (Dark) ScrollBars(form); };
     }
-    // DWMWA_USE_IMMERSIVE_DARK_MODE; Windows versions without it ignore the call.
-    private static void TitleBar(Form form) { int dark = Dark ? 1 : 0; _ = DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int)); }
+
+    private static void TitleBar(Form form)
+    {
+        int dark = Dark ? 1 : 0;
+        _ = DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int));
+    }
+
     private static void ScrollBars(Control root)
     {
         foreach (Control child in root.Controls) ScrollBars(child);
-        if (root is ScrollBar or ScrollableControl { AutoScroll: true }) _ = SetWindowTheme(root.Handle, Dark ? "DarkMode_Explorer" : null, null);
+        if (root is ScrollBar or ScrollableControl { AutoScroll: true } or DataGridView)
+            _ = SetWindowTheme(root.Handle, Dark ? "DarkMode_Explorer" : null, null);
     }
+
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr window, string? application, string? classes);
 
-    // Open windows keep the colors they were given, so each one is swapped for the same role in the current palette.
-    // Custom painting reads the palette directly and only needs the repaint at the end.
     public static void Restyle(Control root, Palette from)
     {
         foreach (Control child in root.Controls) Restyle(child, from);
-        if (Swap(root.BackColor, from, BackRoles) is { } back) root.BackColor = back;
-        if (Swap(root.ForeColor, from, ForeRoles) is { } fore) root.ForeColor = fore;
-        if (root is Button { FlatAppearance: var flat })
+        if (root is IThemeable themeable)
         {
-            if (Swap(flat.BorderColor, from, BackRoles) is { } border) flat.BorderColor = border;
-            if (Swap(flat.MouseOverBackColor, from, BackRoles) is { } over) flat.MouseOverBackColor = over;
-            if (Swap(flat.MouseDownBackColor, from, BackRoles) is { } down) flat.MouseDownBackColor = down;
+            themeable.ApplyTheme();
+        }
+        else
+        {
+            if (Swap(root.BackColor, from, BackRoles) is { } back) root.BackColor = back;
+            if (Swap(root.ForeColor, from, ForeRoles) is { } fore) root.ForeColor = fore;
         }
         if (root is DataGridView grid)
         {
-            if (Swap(grid.BackgroundColor, from, BackRoles) is { } background) grid.BackgroundColor = background;
-            if (Swap(grid.GridColor, from, BackRoles) is { } line) grid.GridColor = line;
+            grid.BackgroundColor = Surface;
+            grid.GridColor = Line;
             grid.DefaultCellStyle = Restyle(grid.DefaultCellStyle, from);
             grid.ColumnHeadersDefaultCellStyle = Restyle(grid.ColumnHeadersDefaultCellStyle, from);
         }
         if (root is ToolStrip strip)
         {
-            foreach (ToolStripItem item in strip.Items) if (Swap(item.ForeColor, from, ForeRoles) is { } itemFore) item.ForeColor = itemFore;
-            MenuRenderer(strip);
+            foreach (ToolStripItem item in strip.Items)
+                if (Swap(item.ForeColor, from, ForeRoles) is { } itemFore) item.ForeColor = itemFore;
+            ApplyMenuTheme(strip);
         }
-        if (root is DropDownBox box) box.DrawMode = Dark ? DrawMode.OwnerDrawFixed : DrawMode.Normal;
         if (root is Form form) { TitleBar(form); ScrollBars(form); }
         root.Invalidate();
     }
-    // The grid may hand out a filled-in copy of its style, so the swapped copy is assigned back.
+
     private static DataGridViewCellStyle Restyle(DataGridViewCellStyle source, Palette from)
     {
         var style = new DataGridViewCellStyle(source);
@@ -193,69 +346,183 @@ internal static class UiTheme
         if (Swap(style.SelectionForeColor, from, ForeRoles) is { } selectedFore) style.SelectionForeColor = selectedFore;
         return style;
     }
-    private static readonly Func<Palette, Color>[] BackRoles = [p => p.Background, p => p.Surface, p => p.Line, p => p.Accent, p => p.AccentHover,
-        p => p.AccentPressed, p => p.Selection, p => p.SelectionPressed, p => p.GreenBack, p => p.AmberBack, p => p.RedBack];
-    private static readonly Func<Palette, Color>[] ForeRoles = [p => p.Ink, p => p.Muted, p => p.Accent, p => p.OnAccent, p => p.Green, p => p.Amber, p => p.Red];
+
+    private static readonly Func<Palette, Color>[] BackRoles =
+    [
+        p => p.Background, p => p.Surface, p => p.SurfaceAlt, p => p.Hover,
+        p => p.Line, p => p.LineStrong, p => p.Accent, p => p.AccentHover, p => p.AccentPressed,
+        p => p.AccentSoft, p => p.AccentSoftHover, p => p.GreenBack, p => p.AmberBack, p => p.RedBack
+    ];
+
+    private static readonly Func<Palette, Color>[] ForeRoles =
+    [
+        p => p.Ink, p => p.Muted, p => p.Accent, p => p.AccentText, p => p.OnAccent,
+        p => p.Green, p => p.Amber, p => p.Red
+    ];
+
     private static Color? Swap(Color color, Palette from, Func<Palette, Color>[] roles) =>
         roles.FirstOrDefault(role => role(from).ToArgb() == color.ToArgb()) is { } match ? match(Current) : null;
 }
 
-// A drop-down list ignores BackColor and draws its box and arrow in light system colors,
-// so with the dark palette it draws its items and paints over the box.
-internal sealed class DropDownBox : ComboBox
+internal static class UiGraphics
 {
-    public DropDownBox() { DropDownStyle = ComboBoxStyle.DropDownList; FlatStyle = FlatStyle.Flat; DrawMode = UiTheme.Dark ? DrawMode.OwnerDrawFixed : DrawMode.Normal; }
-    protected override void OnDrawItem(DrawItemEventArgs e)
+    public static Color OpaqueBackColor(Control control, Color fallback)
     {
-        bool highlighted = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-        using var brush = new SolidBrush(highlighted ? UiTheme.Selection : UiTheme.Surface);
-        e.Graphics.FillRectangle(brush, e.Bounds);
-        if (e.Index >= 0) TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, Rectangle.Inflate(e.Bounds, -2, 0),
-            Enabled ? UiTheme.Ink : UiTheme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        for (Control? p = control.Parent; p is not null; p = p.Parent)
+            if (p.BackColor.A == 255) return p.BackColor;
+        return fallback;
     }
-    protected override void WndProc(ref Message m)
+
+    public static GraphicsPath RoundRect(RectangleF bounds, float radius)
     {
-        base.WndProc(ref m);
-        if (m.Msg != 0x000F || !UiTheme.Dark) return; // WM_PAINT
-        using var g = CreateGraphics();
-        int width = SystemInformation.GetHorizontalScrollBarArrowWidthForDpi(DeviceDpi);
-        var button = new Rectangle(ClientSize.Width - width - 2, 1, width + 1, ClientSize.Height - 2);
-        using var fill = new SolidBrush(UiTheme.Surface); g.FillRectangle(fill, button);
-        using var border = new Pen(UiTheme.Line); g.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-        int x = button.X + button.Width / 2, y = button.Y + button.Height / 2, size = Math.Max(3, width / 5);
-        using var arrow = new SolidBrush(Enabled ? UiTheme.Ink : UiTheme.Muted);
-        g.FillPolygon(arrow, [new Point(x - size, y - size / 2), new Point(x + size + 1, y - size / 2), new Point(x, y + size / 2 + 1)]);
+        float r = Math.Max(0.5f, Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2f));
+        float d = r * 2f;
+        var path = new GraphicsPath();
+        path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+        path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+        path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+        path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
     }
-}
 
-internal sealed class LibraryGrid : DataGridView
-{
-    public LibraryGrid() => DoubleBuffered = true;
-}
-
-internal sealed class GameGlyph : Control
-{
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public Image? GameImage { get; set; }
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public string GameName { get; set; } = "V";
-    public GameGlyph() { DoubleBuffered = true; Size = new(64, 64); TabStop = false; }
-    protected override void OnPaint(PaintEventArgs e)
+    public static void FillRoundRect(Graphics g, Brush brush, RectangleF bounds, float radius)
     {
-        base.OnPaint(e);
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var brush = new SolidBrush(UiTheme.Selection);
-        e.Graphics.FillRectangle(brush, ClientRectangle);
-        if (GameImage is { } img)
+        using var path = RoundRect(bounds, radius);
+        g.FillPath(brush, path);
+    }
+
+    public static void DrawRoundRect(Graphics g, Pen pen, RectangleF bounds, float radius)
+    {
+        using var path = RoundRect(bounds, radius);
+        g.DrawPath(pen, path);
+    }
+
+    public static void DrawIcon(Graphics g, UiIcon icon, RectangleF bounds, Color color, float dpiScale = 1f)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float cx = bounds.X + bounds.Width / 2f;
+        float cy = bounds.Y + bounds.Height / 2f;
+        float s = Math.Min(bounds.Width, bounds.Height);
+        float stroke = Math.Max(1.4f, 1.6f * dpiScale);
+
+        switch (icon)
         {
-            int inset = Math.Max(6, Width / 6);
-            e.Graphics.DrawImage(img, new Rectangle(inset, inset, Width - inset * 2, Height - inset * 2));
-        }
-        else
-        {
-            using var font = UiTheme.Font(22, FontStyle.Bold);
-            string initial = string.IsNullOrWhiteSpace(GameName) ? "V" : System.Globalization.StringInfo.GetNextTextElement(GameName);
-            TextRenderer.DrawText(e.Graphics, initial, font, ClientRectangle, UiTheme.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            case UiIcon.Play:
+            {
+                float r = s * 0.36f;
+                using var brush = new SolidBrush(color);
+                g.FillPolygon(brush, [
+                    new PointF(cx - r * 0.65f, cy - r),
+                    new PointF(cx + r * 1.05f, cy),
+                    new PointF(cx - r * 0.65f, cy + r)
+                ]);
+                break;
+            }
+            case UiIcon.Plus:
+            {
+                float r = s * 0.36f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawLine(pen, cx - r, cy, cx + r, cy);
+                g.DrawLine(pen, cx, cy - r, cx, cy + r);
+                break;
+            }
+            case UiIcon.Refresh:
+            {
+                float r = s * 0.36f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                var arc = new RectangleF(cx - r, cy - r, r * 2f, r * 2f);
+                g.DrawArc(pen, arc, -55, 290);
+                // Arrowhead at top-right of arc
+                float ax = cx + r * 0.65f;
+                float ay = cy - r * 0.78f;
+                float head = s * 0.17f;
+                g.DrawLine(pen, ax, ay, ax - head * 1.2f, ay - head * 0.2f);
+                g.DrawLine(pen, ax, ay, ax + head * 0.25f, ay - head * 1.15f);
+                break;
+            }
+            case UiIcon.Moon:
+            {
+                float r = s * 0.36f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                using var path = new GraphicsPath();
+                path.AddArc(cx - r, cy - r, r * 2f, r * 2f, 40, 235);
+                path.AddArc(cx - r * 0.45f, cy - r * 1.12f, r * 1.65f, r * 1.65f, 225, -135);
+                path.CloseFigure();
+                g.DrawPath(pen, path);
+                break;
+            }
+            case UiIcon.Sun:
+            {
+                float r = s * 0.2f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawEllipse(pen, cx - r, cy - r, r * 2f, r * 2f);
+                float r1 = s * 0.31f, r2 = s * 0.43f;
+                for (int i = 0; i < 8; i++)
+                {
+                    double a = i * Math.PI / 4.0;
+                    float cos = (float)Math.Cos(a), sin = (float)Math.Sin(a);
+                    g.DrawLine(pen, cx + cos * r1, cy + sin * r1, cx + cos * r2, cy + sin * r2);
+                }
+                break;
+            }
+            case UiIcon.Search:
+            {
+                float r = s * 0.27f;
+                float ocx = cx - s * 0.08f, ocy = cy - s * 0.08f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawEllipse(pen, ocx - r, ocy - r, r * 2f, r * 2f);
+                g.DrawLine(pen, ocx + r * 0.72f, ocy + r * 0.72f, cx + s * 0.38f, cy + s * 0.38f);
+                break;
+            }
+            case UiIcon.ChevronDown:
+            {
+                float w = s * 0.26f, h = s * 0.14f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+                g.DrawLines(pen, [new PointF(cx - w, cy - h), new PointF(cx, cy + h), new PointF(cx + w, cy - h)]);
+                break;
+            }
+            case UiIcon.Folder:
+            {
+                float w = s * 0.76f, h = s * 0.56f;
+                float x = cx - w / 2f, y = cy - h / 2f;
+                using var pen = new Pen(color, stroke) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+                using var path = new GraphicsPath();
+                path.AddLine(x, y + h * 0.22f, x, y + h);
+                path.AddLine(x, y + h, x + w, y + h);
+                path.AddLine(x + w, y + h, x + w, y + h * 0.22f);
+                path.AddLine(x + w, y + h * 0.22f, x + w * 0.45f, y + h * 0.22f);
+                path.AddLine(x + w * 0.45f, y + h * 0.22f, x + w * 0.34f, y);
+                path.AddLine(x + w * 0.34f, y, x, y);
+                path.CloseFigure();
+                g.DrawPath(pen, path);
+                break;
+            }
+            case UiIcon.Close:
+            {
+                float r = s * 0.26f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawLine(pen, cx - r, cy - r, cx + r, cy + r);
+                g.DrawLine(pen, cx + r, cy - r, cx - r, cy + r);
+                break;
+            }
+            case UiIcon.Sort:
+            {
+                float w = s * 0.34f, h = s * 0.26f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawLine(pen, cx - w, cy - h, cx + w, cy - h);
+                g.DrawLine(pen, cx - w, cy, cx + w * 0.4f, cy);
+                g.DrawLine(pen, cx - w, cy + h, cx - w * 0.1f, cy + h);
+                break;
+            }
+            case UiIcon.ArrowRight:
+            {
+                float r = s * 0.32f;
+                using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+                g.DrawLine(pen, cx - r, cy, cx + r, cy);
+                g.DrawLines(pen, [new PointF(cx + r * 0.2f, cy - r * 0.7f), new PointF(cx + r, cy), new PointF(cx + r * 0.2f, cy + r * 0.7f)]);
+                break;
+            }
         }
     }
 }

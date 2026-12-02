@@ -5,21 +5,50 @@ namespace VNsave.Core;
 public sealed record TyranoConfig(bool SavesToFile, string? ProjectId, string? Title);
 
 // TyranoScript keeps its settings in data/system/Config.tjs as ";key=value" lines. With ";configSave=file" the
-// Electron / NW.js builds write "<projectID>_tyrano_data.sav" (slots) and "<projectID>_sf.sav" (system flags) next to the executable.
+// Electron / NW.js builds write "<projectID>_tyrano_data.sav" (slots) and "<projectID>_sf.sav" (system flags)
+// next to the executable (or inside _storage/ on newer Tyrano v5 Electron templates).
 public static partial class Tyrano
 {
     private static readonly string[] ConfigPaths =
-        ["resources/app_unpacked/data/system/Config.tjs", "resources/app/data/system/Config.tjs", "data/system/Config.tjs", "package.nw/data/system/Config.tjs"];
+    [
+        "resources/app.asar.unpacked/data/system/Config.tjs",
+        "resources/app_unpacked/data/system/Config.tjs",
+        "resources/app/data/system/Config.tjs",
+        "data/system/Config.tjs",
+        "package.nw/data/system/Config.tjs"
+    ];
 
     public static TyranoConfig? Find(string installDirectory)
     {
+        // KiriKiri games also use data/system/Config.tjs; never misidentify a .xp3 KiriKiri game as TyranoScript.
+        if (Directory.Exists(installDirectory) && Directory.EnumerateFiles(installDirectory, "*.xp3").Any())
+            return null;
+
+        bool webRuntime = LooksLikeWebRuntime(installDirectory) ||
+            Directory.Exists(Path.Combine(installDirectory, "tyrano")) ||
+            File.Exists(Path.Combine(installDirectory, "index.html"));
+
         foreach (string relative in ConfigPaths)
         {
             string path = Path.Combine(installDirectory, relative.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(path)) return Parse(File.ReadAllLines(path));
+            if (!File.Exists(path)) continue;
+            string[] lines = EngineConfigs.ReadLines(path);
+            if (!webRuntime && !LooksLikeTyranoConfig(lines)) continue;
+            return Parse(lines);
         }
+        string asar = Path.Combine(installDirectory, "resources", "app.asar");
+        if (File.Exists(asar) && EngineConfigs.TryReadAsarText(asar, "data/system/Config.tjs") is { } text)
+            return Parse(text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None));
         return null;
     }
+
+    private static bool LooksLikeTyranoConfig(string[] lines) =>
+        lines.Any(l =>
+        {
+            var m = Setting().Match(l);
+            return m.Success && (m.Groups[1].Value.Equals("configSave", StringComparison.OrdinalIgnoreCase) ||
+                                 m.Groups[1].Value.Equals("projectID", StringComparison.OrdinalIgnoreCase));
+        });
 
     public static TyranoConfig Parse(IEnumerable<string> lines)
     {
@@ -33,13 +62,18 @@ public static partial class Tyrano
             else if (key.Equals("projectID", StringComparison.OrdinalIgnoreCase)) project = value;
             else if (key.Equals("System.title", StringComparison.OrdinalIgnoreCase)) title = value;
         }
-        // The default is webstorage; only an explicit "file" writes .sav files. An unusual project ID falls back to "*.sav".
-        return new(string.Equals(save, "file", StringComparison.OrdinalIgnoreCase),
-            project is not null && ProjectId().IsMatch(project) ? project : null, string.IsNullOrWhiteSpace(title) ? null : title);
+        // The default is webstorage; explicit "file" (or "storage" in custom file plugins) writes .sav files.
+        bool fileMode = string.Equals(save, "file", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(save, "storage", StringComparison.OrdinalIgnoreCase);
+        return new(fileMode,
+            project is not null && ProjectId().IsMatch(project) ? project : null,
+            string.IsNullOrWhiteSpace(title) ? null : title);
     }
 
     public static bool LooksLikeWebRuntime(string directory) => File.Exists(Path.Combine(directory, "resources", "app.asar")) ||
-        File.Exists(Path.Combine(directory, "package.nw")) || File.Exists(Path.Combine(directory, "nw.dll"));
+        Directory.Exists(Path.Combine(directory, "resources", "app")) ||
+        File.Exists(Path.Combine(directory, "package.nw")) || Directory.Exists(Path.Combine(directory, "package.nw")) ||
+        File.Exists(Path.Combine(directory, "nw.dll"));
 
     [GeneratedRegex(@"^\s*;\s*([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$")]
     private static partial Regex Setting();

@@ -23,6 +23,7 @@ public sealed class AppRuntime : IDisposable
     private TokenProvider tokens = null!;
     private DropboxClient client = null!;
     private FileStream? appLock;
+
     // defaultConfig is the JSON copied to settings.json under root on the first run.
     public AppRuntime(string root, string defaultConfig, KnownFolders? known = null, ICredentialStore? credentials = null,
         HttpClient? http = null, IGameProcess? process = null)
@@ -36,6 +37,7 @@ public sealed class AppRuntime : IDisposable
         Process = process ?? new GameProcess();
         Log = new(root, Redactor);
     }
+
     public async Task InitializeAsync(CancellationToken ct)
     {
         appLock = Repository.AcquireLock();
@@ -47,15 +49,29 @@ public sealed class AppRuntime : IDisposable
         if (credentials.Read() is not null)
         {
             await CheckConnectionAsync(ct);
-            foreach (var game in Repository.Library.Games)
-            {
-                if (!File.Exists(game.ExecutablePath) || Process.IsRunning(game.ExecutablePath)) continue;
-                try { await Service().RetryPendingAsync(game, ct); }
-                catch (Exception error) { Errors[game.Definition.GameId] = Redactor.FormatError(error); Log.Write(Errors[game.Definition.GameId]); }
-            }
+            await RetryPendingAllAsync(ct);
             await Catalog.RefreshAsync(ct);
         }
     }
+
+    public async Task RetryPendingAllAsync(CancellationToken ct)
+    {
+        foreach (var game in Repository.Library.Games)
+        {
+            if (!File.Exists(game.ExecutablePath) || Process.IsRunning(game.ExecutablePath)) continue;
+            try
+            {
+                await Service().RetryPendingAsync(game, ct);
+                Errors.Remove(game.Definition.GameId);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                Errors[game.Definition.GameId] = Redactor.FormatError(error);
+                Log.Write(Errors[game.Definition.GameId]);
+            }
+        }
+    }
+
     private void ResetConnection()
     {
         tokens = new(http, settings, credentials, Redactor);
@@ -64,6 +80,7 @@ public sealed class AppRuntime : IDisposable
         Snapshots = new(client, Repository, settings.AppKey + ":" + Repository.Library.AccountId);
         PlayTime = new(client, Repository);
     }
+
     public async Task ConnectAsync(CancellationToken ct)
     {
         using var receiver = OAuthLoopback.Start(settings.RedirectHost, settings.RedirectPorts);
@@ -77,15 +94,16 @@ public sealed class AppRuntime : IDisposable
         ResetConnection();
         await tokens.ExchangeCodeAsync(code, verifier, receiver.RedirectUri, ct);
         await CheckConnectionAsync(ct);
-        foreach (var game in Repository.Library.Games)
-            if (File.Exists(game.ExecutablePath) && !Process.IsRunning(game.ExecutablePath)) await Service().RetryPendingAsync(game, ct);
+        await RetryPendingAllAsync(ct);
         await Catalog.RefreshAsync(ct);
         Log.Write("Dropbox に接続しました。");
     }
+
     public bool SignedIn => credentials.Read() is not null;
     // Set when the last check could not reach or use the account, so the header can tell that apart from never connecting.
     public bool ConnectionFailed { get; private set; }
     public void MarkConnectionFailed() => ConnectionFailed = true;
+
     public async Task CheckConnectionAsync(CancellationToken ct)
     {
         if (credentials.Read() is null) throw new ConnectionUnavailableException();
@@ -93,7 +111,8 @@ public sealed class AppRuntime : IDisposable
         {
             var account = await client.GetCurrentAccountAsync(ct);
             string id = account.GetProperty("account_id").GetString()!;
-            if (Repository.Library.AccountId is { } previous && previous != id) throw new UserError("登録済みのゲームとは別の Dropbox アカウントです。元のアカウントで接続してください。");
+            if (Repository.Library.AccountId is { } previous && previous != id)
+                throw new UserError("登録済みのゲームとは別の Dropbox アカウントです。元のアカウントで接続してください。");
             Repository.Library.AccountId = id;
             await Repository.SaveAsync(ct);
             AccountName = account.GetProperty("name").GetProperty("display_name").GetString();
@@ -102,17 +121,20 @@ public sealed class AppRuntime : IDisposable
         }
         catch (Exception error) when (error is not OperationCanceledException) { ConnectionFailed = true; throw; }
     }
+
     public SyncService Service()
     {
         if (Repository.Library.AccountId is null) throw new UserError("先に Dropbox へ接続してください。");
         return new(client, Repository, Catalog, Snapshots, Process, Log, CheckConnectionAsync, PlayTime);
     }
+
     public async Task DisconnectAsync(CancellationToken ct)
     {
         try { if (credentials.Read() is not null) await client.RevokeAsync(ct); }
         finally { credentials.Delete(); AccountName = null; ConnectionFailed = false; ResetConnection(); }
         Log.Write("Dropbox の接続を解除しました。");
     }
+
     public async Task RegisterAsync(LocalGame game, bool newCloudGame, CancellationToken ct)
     {
         GameDetector.ValidateExecutable(game.ExecutablePath);
@@ -131,6 +153,22 @@ public sealed class AppRuntime : IDisposable
         if (!newCloudGame) await Service().BeforeLaunchAsync(game, ct);
         Log.Write(game.Definition.DisplayName + ": この PC に登録しました。");
     }
+
+    public async Task RelinkAsync(LocalGame existing, LocalGame updated, CancellationToken ct)
+    {
+        GameDetector.ValidateExecutable(updated.ExecutablePath);
+        if (Process.IsRunning(existing.ExecutablePath) || Process.IsRunning(updated.ExecutablePath))
+            throw new UserError("ゲームの起動中は実行ファイルを変更できません。");
+        SaveLocationValidator.Validate(updated.Locations, Repository.Library.Games.Where(g => g != existing));
+        int index = Repository.Library.Games.IndexOf(existing);
+        if (index < 0) throw new UserError("対象のゲームが見つかりません。");
+        Repository.Library.Games[index] = updated;
+        try { await Repository.SaveAsync(ct); }
+        catch { Repository.Library.Games[index] = existing; throw; }
+        Errors.Remove(existing.Definition.GameId);
+        Log.Write(updated.Definition.DisplayName + ": 実行ファイルの場所を更新しました。");
+    }
+
     public void Dispose()
     {
         appLock?.Dispose();

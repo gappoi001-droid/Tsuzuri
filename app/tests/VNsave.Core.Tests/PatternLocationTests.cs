@@ -10,6 +10,17 @@ public sealed class PatternLocationTests
     [InlineData("edicius_*.sav", true)]
     [InlineData("*.sav", true)]
     [InlineData("save??.dat", true)]
+    [InlineData("gloval.sav;kidoku.dat;save*.dat", true)]
+    [InlineData("kidoku.dat", true)]
+    [InlineData("config.ini", true)]
+    [InlineData("*.dat", false)] // nscript.dat
+    [InlineData("*.txt", false)] // 0.txt, Seen.txt
+    [InlineData("?ameexe.ini", false)]
+    [InlineData("*.sav;*.json", false)]
+    [InlineData("*.sav;*.exe", false)]
+    [InlineData("*.sav;", false)]
+    [InlineData("*.pfs", false)]
+    [InlineData("*.rgss3a", false)]
     [InlineData("*", false)]
     [InlineData("*.*", false)]
     [InlineData("*.exe", false)]
@@ -88,6 +99,19 @@ public sealed class PatternLocationTests
         Assert.Throws<UserError>(() => SaveLocationValidator.Validate([new("save1", game, "*.exe")], []));
     }
 
+    [Theory]
+    [InlineData("script.rpyc", false)] // A Ren'Py game folder with loose compiled scripts.
+    [InlineData("scene.int", false)]
+    [InlineData("save01.bin", true)] // Saves may use .bin, which only a pattern refuses.
+    public void WholeFoldersWithEngineFilesAreRejected(string file, bool valid)
+    {
+        using var directory = new TempDirectory();
+        string folder = directory.File("saves"); Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, file), "data");
+        if (valid) SaveLocationValidator.Validate([new("save1", folder)], []);
+        else Assert.Throws<UserError>(() => SaveLocationValidator.Validate([new("save1", folder)], []));
+    }
+
     [Fact]
     public void InstallFolderPatternResolvesOnAnotherPc()
     {
@@ -151,6 +175,37 @@ public sealed class PatternLocationTests
     {
         Assert.Equal(new TyranoConfig(true, null, null), Tyrano.Parse([";;configSave=webstorage", "; configSave = file ", ";projectID=名前"]));
         Assert.False(Tyrano.Parse([";projectID=abc"]).SavesToFile); // TyranoScript's default is webstorage.
+    }
+
+    [Fact]
+    public void TyranoPackedInsideAsarArchiveIsDetectedWithoutUnpackedFiles()
+    {
+        using var directory = new TempDirectory(); var known = Fixtures.Known(directory);
+        string game = directory.File("asar-game"); Directory.CreateDirectory(Path.Combine(game, "resources"));
+        File.WriteAllText(Path.Combine(game, "novel.exe"), "exe");
+        File.WriteAllText(Path.Combine(game, "hana_sf.sav"), "flags");
+        byte[] configBytes = System.Text.Encoding.UTF8.GetBytes(";System.title=花びらの記憶\n;projectID=hana\n;configSave=file\n");
+        string headerJson = "{\"files\":{\"data\":{\"files\":{\"system\":{\"files\":{\"Config.tjs\":{\"size\":" + configBytes.Length + ",\"offset\":\"0\"}}}}}}}";
+        byte[] jsonBytes = System.Text.Encoding.UTF8.GetBytes(headerJson);
+        int paddedJson = (jsonBytes.Length + 3) & ~3;
+        uint headerPickleSize = (uint)(8 + paddedJson);
+        using (var asar = File.Create(Path.Combine(game, "resources", "app.asar")))
+        using (var bw = new BinaryWriter(asar))
+        {
+            bw.Write((uint)4);
+            bw.Write(headerPickleSize);
+            bw.Write((uint)(4 + paddedJson));
+            bw.Write((uint)jsonBytes.Length);
+            bw.Write(jsonBytes);
+            for (int pad = jsonBytes.Length; pad < paddedJson; pad++) bw.Write((byte)0);
+            bw.Write(configBytes);
+        }
+
+        var result = new GameDetector(known).Detect(Path.Combine(game, "novel.exe"));
+        Assert.Equal("TyranoScript", result.Engine);
+        Assert.Equal("花びらの記憶", result.Identity.DisplayName);
+        var pat = Assert.Single(result.Candidates, c => c.Pattern is not null);
+        Assert.Equal(("hana_*.sav", 1), (pat.Pattern, pat.FileCount));
     }
 
     // An Electron TyranoScript game folder like D:\望却のエディシウス, with game files around the saves.

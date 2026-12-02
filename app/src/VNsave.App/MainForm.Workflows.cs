@@ -29,40 +29,157 @@ public sealed partial class MainForm
         states[game.Definition.GameId] = "同期中"; RefreshRows(); SetActivity("終了後の同期", "セーブの書き込みを待ち、アップロードしています。");
         await Task.Run(() => runtime.Service().AfterExitAsync(game, closing.Token));
     }
+
     // The network or Dropbox itself is unreachable, as opposed to a rejected sign-in that needs the user.
     private bool IsOffline(Exception error) => error is HttpRequestException || error is TaskCanceledException && !closing.IsCancellationRequested ||
         error is DropboxApiException { HttpStatus: 429 or >= 500 } || error is TokenEndpointException { HttpStatus: 429 or >= 500 };
+
     private static bool IsConnectionError(Exception error) => error is HttpRequestException or TokenEndpointException or TaskCanceledException or ConnectionUnavailableException ||
         error is DropboxApiException api && (api.HttpStatus is 401 or 403 or 429 || api.HttpStatus >= 500);
+
     private DialogResult OfflineDialog(string error)
     {
-        using var dialog = new Form { Text = "クラウドに接続できません", Icon = UiTheme.AppIcon, ClientSize = new(600, 300), MinimumSize = new(560, 300),
-            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = UiTheme.Font(), BackColor = UiTheme.Background,
-            ForeColor = UiTheme.Ink, AutoScaleDimensions = new(96, 96), AutoScaleMode = AutoScaleMode.Dpi };
-        UiTheme.Window(dialog);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new(24), ColumnCount = 1, RowCount = 4 };
-        layout.RowStyles.Add(new(SizeType.AutoSize)); layout.RowStyles.Add(new(SizeType.Absolute, 52)); layout.RowStyles.Add(new(SizeType.Percent, 100)); layout.RowStyles.Add(new(SizeType.Absolute, 54));
-        layout.Controls.Add(UiTheme.Label("最新のセーブを確認できませんでした", 15, bold: true), 0, 0);
-        layout.Controls.Add(new Label { Text = "同期せずに起動すると、この PC にあるセーブを使います。", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 1);
-        layout.Controls.Add(new TextBox { Text = error, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill,
-            BorderStyle = BorderStyle.None, BackColor = UiTheme.Background, ForeColor = UiTheme.Ink, AccessibleName = "接続エラーの詳細", TabStop = false }, 0, 2);
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new(0, 12, 0, 0) };
-        foreach (var (text, answer) in new[] { ("再試行", DialogResult.Retry), ("同期せずに起動", DialogResult.Ignore), ("キャンセル", DialogResult.Cancel) })
+        using var dialog = new Form
         {
-            var button = UiTheme.Button(text, answer == DialogResult.Retry); button.DialogResult = answer; button.Margin = new(8, 0, 0, 0); actions.Controls.Add(button);
+            Text = "クラウドに接続できません · Tsuzuri", Icon = UiTheme.AppIcon, ClientSize = new(560, 310), MinimumSize = new(520, 290),
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = UiTheme.Font(),
+            BackColor = UiTheme.Background, ForeColor = UiTheme.Ink, AutoScaleDimensions = new(96, 96), AutoScaleMode = AutoScaleMode.Dpi
+        };
+        UiTheme.Window(dialog);
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new(24, 22, 24, 20), ColumnCount = 1, RowCount = 5, BackColor = UiTheme.Background };
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.Percent, 100));
+        layout.RowStyles.Add(new(SizeType.Absolute, 52));
+
+        var pill = new StatusPill
+        {
+            StatusText = "接続エラー", ShowDot = true, Margin = new(0, 0, 0, 8),
+            CustomColors = () => (UiTheme.Amber, UiTheme.Current.AmberBack, UiTheme.Amber)
+        };
+        pill.ResizeToContent();
+        layout.Controls.Add(pill, 0, 0);
+
+        var heading = UiTheme.Label("最新のセーブを確認できませんでした", 14.5f, bold: true);
+        heading.Margin = new(0, 0, 0, 6);
+        layout.Controls.Add(heading, 0, 1);
+
+        var desc = UiTheme.Label("同期せずに起動すると、この PC にあるセーブを使います。終了後のアップロードは通常どおり試みます。", 9.5f, UiTheme.Muted);
+        desc.AutoSize = true;
+        desc.MaximumSize = new(500, 0);
+        desc.Margin = new(0, 0, 0, 12);
+        layout.Controls.Add(desc, 0, 2);
+
+        var errorCard = new RoundedCard { Dock = DockStyle.Fill, UseAltSurface = true, Padding = new(12, 10, 12, 10), CornerRadius = 10 };
+        var errorBox = new TextBox
+        {
+            Text = error, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.None, BackColor = UiTheme.SurfaceAlt, ForeColor = UiTheme.Ink,
+            Font = UiTheme.Font(9f), AccessibleName = "接続エラーの詳細", TabStop = false
+        };
+        errorCard.Controls.Add(errorBox);
+        layout.Controls.Add(errorCard, 0, 3);
+
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new(0, 14, 0, 0), BackColor = Color.Transparent };
+        foreach (var (text, answer, variant, width) in new[]
+        {
+            ("再試行", DialogResult.Retry, ButtonVariant.Primary, 114),
+            ("同期せずに起動", DialogResult.Ignore, ButtonVariant.Secondary, 138),
+            ("キャンセル", DialogResult.Cancel, ButtonVariant.Ghost, 100)
+        })
+        {
+            var button = UiTheme.Button(text, variant);
+            button.Size = new(width, 38);
+            button.DialogResult = answer;
+            button.Margin = new(8, 0, 0, 0);
+            actions.Controls.Add(button);
             if (answer == DialogResult.Retry) dialog.AcceptButton = button;
             if (answer == DialogResult.Cancel) dialog.CancelButton = button;
         }
-        layout.Controls.Add(actions, 0, 3); dialog.Controls.Add(layout); return dialog.ShowDialog(this);
+        layout.Controls.Add(actions, 0, 4);
+        dialog.Controls.Add(layout);
+        return dialog.ShowDialog(this);
     }
-    private string? PickExecutable()
+
+    private void ShowRegistrationInfoDialog(Row row)
     {
-        using var dialog = new OpenFileDialog { Filter = "ゲーム実行ファイル・ショートカット|*.exe;*.lnk", Title = "ゲームを選んでください" };
+        using var dialog = new Form
+        {
+            Text = "登録情報 · Tsuzuri", Icon = UiTheme.AppIcon, ClientSize = new(620, 390), MinimumSize = new(540, 340),
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = UiTheme.Font(),
+            BackColor = UiTheme.Background, ForeColor = UiTheme.Ink, AutoScaleDimensions = new(96, 96), AutoScaleMode = AutoScaleMode.Dpi
+        };
+        UiTheme.Window(dialog);
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new(24, 22, 24, 20), ColumnCount = 1, RowCount = 4, BackColor = UiTheme.Background };
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.Percent, 100));
+        layout.RowStyles.Add(new(SizeType.Absolute, 52));
+
+        var heading = UiTheme.Label(row.Cloud.DisplayName, 14.5f, bold: true);
+        heading.MaximumSize = new(560, 0);
+        heading.Margin = new(0, 0, 0, 4);
+        layout.Controls.Add(heading, 0, 0);
+
+        var sub = UiTheme.Label($"ゲーム ID: {row.Cloud.GameId}  ·  エンジン: {row.Cloud.Engine}", 8.5f, UiTheme.Muted);
+        sub.Margin = new(0, 0, 0, 12);
+        layout.Controls.Add(sub, 0, 1);
+
+        string infoText =
+            "実行ファイル\r\n" + (row.Local?.ExecutablePath ?? "この PC では未設定") +
+            "\r\n\r\nセーブの保存先\r\n" + (row.Local is null
+                ? string.Join("\r\n", row.Cloud.Locations.Select(l => $"{l.Id}: {l.Base}/{l.RelativePath}" + (l.Pattern is null ? "" : $" ({l.Pattern})")))
+                : string.Join("\r\n", row.Local.Locations.Select(LocationText))) +
+            "\r\n\r\nDropbox パス\r\n/vnsave/games/" + row.Cloud.GameId;
+
+        var card = new RoundedCard { Dock = DockStyle.Fill, UseAltSurface = true, Padding = new(14, 12, 14, 12), CornerRadius = 10 };
+        var box = new TextBox
+        {
+            Text = infoText, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.None, BackColor = UiTheme.SurfaceAlt, ForeColor = UiTheme.Ink,
+            Font = UiTheme.Font(9.2f), AccessibleName = "登録情報の詳細"
+        };
+        card.Controls.Add(box);
+        layout.Controls.Add(card, 0, 2);
+
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new(0, 14, 0, 0), BackColor = Color.Transparent };
+        var close = UiTheme.Button("閉じる", ButtonVariant.Primary);
+        close.Size = new(104, 38);
+        close.DialogResult = DialogResult.OK;
+        var copy = UiTheme.Button("内容をコピー", ButtonVariant.Secondary);
+        copy.Size = new(126, 38);
+        copy.Margin = new(0, 0, 8, 0);
+        copy.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(infoText); copy.Text = "コピーしました"; copy.Invalidate(); }
+            catch (System.Runtime.InteropServices.ExternalException) { }
+        };
+        actions.Controls.Add(close);
+        actions.Controls.Add(copy);
+        dialog.AcceptButton = close;
+        dialog.CancelButton = close;
+        layout.Controls.Add(actions, 0, 3);
+        dialog.Controls.Add(layout);
+        dialog.ShowDialog(this);
+    }
+
+    private string? PickExecutable(string? titleText = null)
+    {
+        using var dialog = new OpenFileDialog { Filter = "ゲーム実行ファイル・ショートカット|*.exe;*.lnk", Title = titleText ?? "ゲームを選んでください" };
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
     }
+
     private async Task AddGameAsync()
     {
         string? path = PickExecutable(); if (path is null) { operationCanceled = true; return; }
+        await AddGameFromPathAsync(path);
+    }
+
+    private async Task AddGameFromPathAsync(string path)
+    {
         var detected = await Task.Run(() => runtime.Detector.Detect(path));
         var identity = detected.Identity;
         var existing = runtime.Repository.Library.Games.FirstOrDefault(g => SameIdentity(g.Definition, identity));
@@ -77,35 +194,84 @@ public sealed partial class MainForm
             detected.Engine, locations.Select(l => runtime.Known.Describe(l.Id, l.Path, Path.GetDirectoryName(identity.ExecutablePath)!, l.Pattern)).ToArray());
         var game = new LocalGame { Definition = definition, ExecutablePath = identity.ExecutablePath, Arguments = identity.Arguments, WorkingDirectory = identity.WorkingDirectory, Locations = locations };
         await Task.Run(() => runtime.RegisterAsync(game, true, closing.Token));
-        filter.SelectedIndex = 0; preferredSelection = game.Definition.GameId;
+        filter.SelectedIndex = 0; search.Clear(); preferredSelection = game.Definition.GameId;
     }
+
     private static bool SameIdentity(CloudGame game, GameIdentity identity) => game.ExecutableName.Equals(Path.GetFileName(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase) &&
         game.ProductName.Equals(identity.ProductName, StringComparison.OrdinalIgnoreCase);
+
     private async Task SetupAsync(CloudGame cloud, GameIdentity? identity = null)
     {
         if (runtime.Repository.Library.Games.Any(g => g.Definition.GameId == cloud.GameId)) throw new UserError("この PC では設定済みです。");
         if (identity is null)
         {
-            string? selected = PickExecutable(); if (selected is null) { operationCanceled = true; return; }
+            string? selected = PickExecutable(cloud.DisplayName + " の実行ファイルを選んでください");
+            if (selected is null) { operationCanceled = true; return; }
             identity = (await Task.Run(() => runtime.Detector.Detect(selected))).Identity;
         }
-        if (!cloud.ExecutableName.Equals(Path.GetFileName(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase)) throw new UserError("クラウドに登録された実行ファイル名と一致しません。");
+        if (!cloud.ExecutableName.Equals(Path.GetFileName(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase))
+            throw new UserError("クラウドに登録された実行ファイル名（" + cloud.ExecutableName + "）と一致しません。");
+        var locations = ResolveLocations(cloud, identity);
+        if (locations is null) { operationCanceled = true; return; }
+        var game = new LocalGame
+        {
+            Definition = cloud, ExecutablePath = identity.ExecutablePath, Arguments = identity.Arguments,
+            WorkingDirectory = identity.WorkingDirectory, Locations = locations
+        };
+        await Task.Run(() => runtime.RegisterAsync(game, false, closing.Token));
+        filter.SelectedIndex = 0; search.Clear(); preferredSelection = game.Definition.GameId;
+    }
+
+    private async Task RelinkGameAsync()
+    {
+        var existing = Selected?.Local ?? throw new UserError("この PC で設定済みのゲームを選んでください。");
+        if (runtime.Process.IsRunning(existing.ExecutablePath)) throw new UserError("ゲームの起動中は実行ファイルを変更できません。");
+        string? selected = PickExecutable(existing.Definition.DisplayName + " の新しい実行ファイルを選んでください");
+        if (selected is null) { operationCanceled = true; return; }
+        var identity = (await Task.Run(() => runtime.Detector.Detect(selected))).Identity;
+        if (!existing.Definition.ExecutableName.Equals(Path.GetFileName(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase))
+            throw new UserError("登録された実行ファイル名（" + existing.Definition.ExecutableName + "）と一致しません。");
+        var locations = ResolveLocations(existing.Definition, identity, existing.Locations);
+        if (locations is null) { operationCanceled = true; return; }
+        var updated = existing with
+        {
+            ExecutablePath = identity.ExecutablePath,
+            Arguments = identity.Arguments,
+            WorkingDirectory = identity.WorkingDirectory,
+            Locations = locations
+        };
+        icons.Remove(existing.ExecutablePath);
+        await Task.Run(() => runtime.RelinkAsync(existing, updated, closing.Token));
+        preferredSelection = updated.Definition.GameId;
+    }
+
+    private SaveLocation[]? ResolveLocations(CloudGame cloud, GameIdentity identity, SaveLocation[]? previous = null)
+    {
         var locations = new List<SaveLocation>();
+        string installDir = Path.GetDirectoryName(identity.ExecutablePath)!;
         foreach (var location in cloud.Locations)
         {
-            string? path = runtime.Known.Resolve(location, Path.GetDirectoryName(identity.ExecutablePath)!);
+            string? path = runtime.Known.Resolve(location, installDir);
             if (path is null)
             {
-                using var picker = new FolderBrowserDialog { Description = cloud.DisplayName + " の保存先 " + location.Id + (location.Pattern is null ? "" : "（" + location.Pattern + " があるフォルダ）") + " を選んでください", UseDescriptionForTitle = true };
-                if (picker.ShowDialog(this) != DialogResult.OK) { operationCanceled = true; return; }
-                path = picker.SelectedPath;
+                string? fallback = previous?.FirstOrDefault(p => p.Id == location.Id && Directory.Exists(p.Path))?.Path;
+                if (fallback is not null)
+                {
+                    path = fallback;
+                }
+                else
+                {
+                    using var picker = new FolderBrowserDialog
+                    {
+                        Description = cloud.DisplayName + " の保存先 " + location.Id + (location.Pattern is null ? "" : "（" + location.Pattern + " があるフォルダ）") + " を選んでください",
+                        UseDescriptionForTitle = true
+                    };
+                    if (picker.ShowDialog(this) != DialogResult.OK) return null;
+                    path = picker.SelectedPath;
+                }
             }
             locations.Add(new(location.Id, path, location.Pattern));
         }
-        var game = new LocalGame { Definition = cloud, ExecutablePath = identity.ExecutablePath, Arguments = identity.Arguments,
-            WorkingDirectory = identity.WorkingDirectory, Locations = locations.ToArray() };
-        await Task.Run(() => runtime.RegisterAsync(game, false, closing.Token));
-        filter.SelectedIndex = 0; preferredSelection = game.Definition.GameId;
+        return locations.ToArray();
     }
 }
-

@@ -76,7 +76,7 @@ public sealed class AppRuntime : IDisposable
     {
         tokens = new(http, settings, credentials, Redactor);
         client = new(http, tokens, Redactor);
-        Catalog = new(client);
+        Catalog = new(client, Path.Combine(Repository.Root, "cloud-cache.json"));
         Snapshots = new(client, Repository, settings.AppKey + ":" + Repository.Library.AccountId);
         PlayTime = new(client, Repository);
     }

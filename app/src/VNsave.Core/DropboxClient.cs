@@ -179,10 +179,11 @@ public sealed class DropboxClient(
         return result;
     }
 
-    public async Task<(byte[] Bytes, RemoteFile Metadata)> DownloadSmallAsync(string path, CancellationToken ct)
+    // listedSize is the size from a folder listing; it saves the metadata request. The limited stream caps the download either way.
+    public async Task<(byte[] Bytes, RemoteFile Metadata)> DownloadSmallAsync(string path, CancellationToken ct, long? listedSize = null)
     {
-        var metadata = await GetMetadataAsync(path, ct);
-        if (metadata.Size > 65536) throw new UserError("小さな JSON を想定したパスのファイルが大きすぎます。上書きは行いません。");
+        long size = listedSize ?? (await GetMetadataAsync(path, ct)).Size;
+        if (size > 65536) throw new UserError("小さな JSON を想定したパスのファイルが大きすぎます。上書きは行いません。");
         using var memory = new MemoryStream();
         using var limited = new LimitedWriteStream(memory, 65536);
         var downloaded = await DownloadAsync(path, limited, ct);

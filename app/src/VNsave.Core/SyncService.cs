@@ -37,9 +37,11 @@ public sealed class SyncService(DropboxClient client, LocalRepository repository
     public async Task RetryPendingAsync(LocalGame game, CancellationToken ct = default)
     {
         EnsureIdle(game);
-        if (validateConnection is not null) await validateConnection(ct);
+        var found = await snapshots.FindAsync(game.Definition.GameId, ct);
+        // Start-up, launch and refresh check the connection first, so it is checked again only before something is published.
+        if (found.Count > 0 && validateConnection is not null) await validateConnection(ct);
         bool published = false;
-        foreach (var pending in await snapshots.FindAsync(game.Definition.GameId, ct))
+        foreach (var pending in found)
         {
             await snapshots.PublishAsync(game, pending, ct);
             published = true;

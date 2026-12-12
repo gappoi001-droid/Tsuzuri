@@ -93,7 +93,7 @@ public sealed class CloudIndex
             if (!completions.TryGetValue(key, out var completed))
             {
                 CompletionFetchCount++;
-                var downloaded = await client.DownloadSmallAsync(entry.PathLower, ct);
+                var downloaded = await client.DownloadSmallAsync(entry.PathLower, ct, entry.Size);
                 using var memory = new MemoryStream(downloaded.Bytes);
                 var hash = await FileHash.ComputeAsync(memory, ct);
                 if (downloaded.Metadata.Rev != entry.Rev || hash.Size != entry.Size || hash.ContentHash != entry.ContentHash ||
@@ -101,10 +101,7 @@ public sealed class CloudIndex
                     throw new UserError("完了マーカーが一覧と一致しません。新しい一覧から確認し直してください。");
                 var complete = JsonSerializer.Deserialize<SnapshotComplete>(downloaded.Bytes, JsonFormat.Options)
                     ?? throw new UserError("完了マーカーが空です。");
-                LocalRepository.ValidateGameId(complete.GameId);
-                if (complete.GameId != parts[1] || complete.SnapshotId != parts[3] || !RunIds.IsValid(complete.SnapshotId) ||
-                    complete.ContentHash is null || complete.ContentHash.Length != 64 || complete.ContentHash.Any(c => !char.IsAsciiHexDigit(c)))
-                    throw new UserError("完了マーカーの識別情報が一致しません。");
+                ValidateCompletion(complete, parts);
                 completed = new(entry.PathLower, complete);
                 completions[key] = completed;
             }
@@ -112,6 +109,35 @@ public sealed class CloudIndex
         }
         return result;
     }
+
+    private static void ValidateCompletion(SnapshotComplete complete, string[] parts)
+    {
+        LocalRepository.ValidateGameId(complete.GameId);
+        if (complete.GameId != parts[1] || complete.SnapshotId != parts[3] || !RunIds.IsValid(complete.SnapshotId) ||
+            complete.ContentHash is null || complete.ContentHash.Length != 64 || complete.ContentHash.Any(c => !char.IsAsciiHexDigit(c)))
+            throw new UserError("完了マーカーの識別情報が一致しません。");
+    }
+
+    // Markers saved on this PC from an earlier run. One is used only while the listing still shows the same revision and content,
+    // and it is checked like a download, so a start-up need not fetch every marker again.
+    public void Seed(IEnumerable<(string Path, string Rev, string ContentHash, SnapshotComplete Complete)> saved, string root)
+    {
+        string prefix = root.TrimEnd('/').ToLowerInvariant() + "/";
+        foreach (var (path, rev, contentHash, complete) in saved)
+        {
+            if (!entries.TryGetValue(path, out var entry) || entry.Tag != "file" || entry.Rev != rev || entry.ContentHash != contentHash ||
+                !path.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            string[] parts = path[prefix.Length..].Split('/');
+            if (parts.Length != 5 || parts[0] != "games" || parts[2] != "snapshots" || parts[4] != "complete.json") continue;
+            try { ValidateCompletion(complete, parts); } catch (UserError) { continue; }
+            completions[(path, rev)] = new(path, complete);
+        }
+    }
+
+    // The markers known now, with the revision and content they were read at, for saving.
+    public IEnumerable<(string Path, string Rev, string ContentHash, SnapshotComplete Complete)> KnownCompletions() =>
+        completions.Where(c => entries.TryGetValue(c.Key.Path, out var entry) && entry.Rev == c.Key.Rev && entry.ContentHash is not null)
+            .Select(c => (c.Key.Path, c.Key.Rev, entries[c.Key.Path].ContentHash!, c.Value.Complete));
 
     public static IReadOnlyDictionary<string, CompletedSnapshot> Latest(IEnumerable<CompletedSnapshot> snapshots) =>
         snapshots.Where(s => s.Reason != "evacuated").GroupBy(s => s.GameId, StringComparer.OrdinalIgnoreCase)

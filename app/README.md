@@ -41,6 +41,7 @@ dotnet publish src/VNsave.App/VNsave.App.csproj -c Release -r win-x64 --self-con
 | ゲーム登録・端末 ID・前回同期の記録 | 同フォルダの `games.json` |
 | 画面の配色（`dark` / `light`） | 同フォルダの `theme.txt` |
 | ウィンドウの位置と大きさ | 同フォルダの `window.txt`（大きさは 96 DPI 換算） |
+| 読み込み済みのゲーム定義と完了マーカー | 同フォルダの `cloud-cache.json`（Dropbox 上の rev と内容ハッシュが同じ間だけ使い、消しても次の起動で取り直す） |
 | 固定済みの未送信データ | `pending\<game_id>\<snapshot_id>\` |
 | 上書き前のバックアップ | Dropbox の `/vnsave/games/<game_id>/backups/<ID>.zip`（ローカルには残さない。アップロードできなければ上書きしない） |
 | プレイ時間 | Dropbox の `/vnsave/games/<game_id>/playtime/`（1 回のプレイごとに 1 ファイル。名前に開始時刻と秒数を含み、一覧だけで 2 台分を合計する） |

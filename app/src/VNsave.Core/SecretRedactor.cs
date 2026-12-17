@@ -5,16 +5,20 @@ namespace VNsave.Core;
 
 public sealed partial class SecretRedactor
 {
+    // Tokens are registered on worker threads while the window formats errors, so the set is locked.
     private readonly HashSet<string> secrets = new(StringComparer.Ordinal);
 
     public void Register(string? value)
     {
-        if (!string.IsNullOrEmpty(value)) secrets.Add(value);
+        if (string.IsNullOrEmpty(value)) return;
+        lock (secrets) secrets.Add(value);
     }
 
     public string Redact(string text)
     {
-        foreach (var secret in secrets.OrderByDescending(s => s.Length))
+        string[] known;
+        lock (secrets) known = [.. secrets.OrderByDescending(s => s.Length)];
+        foreach (var secret in known)
             text = text.Replace(secret, "[REDACTED]", StringComparison.Ordinal);
         text = BearerPattern().Replace(text, "Bearer [REDACTED]");
         text = SensitiveFieldPattern().Replace(text, "$1[REDACTED]");

@@ -29,6 +29,10 @@ public sealed class CatalogCacheTests
     [Theory]
     [InlineData("not json")]
     [InlineData("{\"markers\":[],\"games\":[]}")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("{\"markers\":null,\"games\":null}")]
+    [InlineData("{\"markers\":[null,{}],\"games\":[null,{}]}")]
     public async Task AnUnusableCacheOnlyMeansDownloadingAgain(string content)
     {
         using var directory = new TempDirectory(); using var handler = new FakeDropboxHandler(); using var http = new HttpClient(handler);
@@ -57,6 +61,28 @@ public sealed class CatalogCacheTests
         var catalog = new CloudCatalog(client, cache); await catalog.RefreshAsync();
         Assert.Equal(1, handler.Endpoints.Count(e => e == "files/download"));
         Assert.Equal(game.LastSnapshotId, catalog.Latest[game.Definition.GameId].SnapshotId);
+    }
+
+    [Theory]
+    [InlineData("game_id")]
+    [InlineData("snapshot_id")]
+    [InlineData("content_hash")]
+    [InlineData("locations")]
+    [InlineData("display_name")]
+    public async Task SavedEntriesWithMissingFieldsAreFetchedAgain(string field)
+    {
+        using var directory = new TempDirectory(); using var handler = new FakeDropboxHandler(); using var http = new HttpClient(handler);
+        var client = new DropboxClient(http, new FakeTokens(), new());
+        var (game, _) = await PublishedGame(directory, client);
+        string cache = directory.File("cloud-cache.json");
+        await new CloudCatalog(client, cache).RefreshAsync();
+        var json = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(cache))!;
+        foreach (var entry in json["markers"]!.AsArray().Select(m => m!["complete"]!.AsObject()).Concat(json["games"]!.AsArray().Select(g => g!["game"]!.AsObject())))
+            if (entry.ContainsKey(field)) entry[field] = null;
+        await File.WriteAllTextAsync(cache, json.ToJsonString());
+        var catalog = new CloudCatalog(client, cache); await catalog.RefreshAsync();
+        Assert.Equal(game.LastSnapshotId, catalog.Latest[game.Definition.GameId].SnapshotId);
+        Assert.Equal(game.Definition.DisplayName, Assert.Single(catalog.Games).DisplayName);
     }
 
     [Fact]

@@ -14,7 +14,7 @@ public sealed partial class MainForm
                 await Task.Run(async () => { await runtime.CheckConnectionAsync(closing.Token); await runtime.Service().BeforeLaunchAsync(game, closing.Token); });
                 break;
             }
-            catch (Exception error) when (IsConnectionError(error))
+            catch (Exception error) when (!closing.IsCancellationRequested && IsConnectionError(error))
             {
                 var answer = OfflineDialog(runtime.Redactor.FormatError(error));
                 if (answer == DialogResult.Cancel) { operationCanceled = true; return; }
@@ -82,7 +82,7 @@ public sealed partial class MainForm
         errorCard.Controls.Add(errorBox);
         layout.Controls.Add(errorCard, 0, 3);
 
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new(0, 14, 0, 0), BackColor = Color.Transparent };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Margin = new(0), Padding = new(0, 14, 0, 0), BackColor = Color.Transparent };
         foreach (var (text, answer, variant, width) in new[]
         {
             ("再試行", DialogResult.Retry, ButtonVariant.Primary, 114),
@@ -145,7 +145,7 @@ public sealed partial class MainForm
         card.Controls.Add(box);
         layout.Controls.Add(card, 0, 2);
 
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new(0, 14, 0, 0), BackColor = Color.Transparent };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Margin = new(0), Padding = new(0, 14, 0, 0), BackColor = Color.Transparent };
         var close = UiTheme.Button("閉じる", ButtonVariant.Primary);
         close.Size = new(104, 38);
         close.DialogResult = DialogResult.OK;
@@ -182,11 +182,17 @@ public sealed partial class MainForm
     {
         var detected = await Task.Run(() => runtime.Detector.Detect(path));
         var identity = detected.Identity;
-        var existing = runtime.Repository.Library.Games.FirstOrDefault(g => SameIdentity(g.Definition, identity));
+        var existing = GameMatching.Registered(runtime.Repository.Library.Games, identity);
         if (existing is not null) throw new UserError("同じゲームが登録されています。登録先: " + existing.ExecutablePath);
         await Task.Run(async () => { await runtime.CheckConnectionAsync(closing.Token); await runtime.Catalog.RefreshAsync(closing.Token); });
-        var shared = runtime.Catalog.Games.FirstOrDefault(g => SameIdentity(g, identity));
-        if (shared is not null) { await SetupAsync(shared, identity); return; }
+        var (shared, certain) = GameMatching.Shared(runtime.Catalog.Games, runtime.Repository.Library.Games, identity);
+        if (certain) { await SetupAsync(shared[0], identity); return; }
+        if (shared.Length > 0)
+        {
+            var answer = AskSameGame(identity, shared, out var same);
+            if (answer == DialogResult.Cancel) { operationCanceled = true; return; }
+            if (same is not null) { await SetupAsync(same, identity); return; }
+        }
         using var dialog = new RegistrationForm(detected);
         if (dialog.ShowDialog(this) != DialogResult.OK) { operationCanceled = true; return; }
         var locations = dialog.SelectedLocations.Select((c, i) => new SaveLocation("save" + (i + 1), c.Path, c.Pattern)).ToArray();
@@ -197,12 +203,75 @@ public sealed partial class MainForm
         filter.SelectedIndex = 0; search.Clear(); preferredSelection = game.Definition.GameId;
     }
 
-    private static bool SameIdentity(CloudGame game, GameIdentity identity) => game.ExecutableName.Equals(Path.GetFileName(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase) &&
-        game.ProductName.Equals(identity.ProductName, StringComparison.OrdinalIgnoreCase);
+    // Setting up the wrong game would put its saves over this one's, so "another game" is the default and the safe answer.
+    private DialogResult AskSameGame(GameIdentity identity, CloudGame[] candidates, out CloudGame? same)
+    {
+        using var dialog = new Form
+        {
+            Text = "同じゲームですか？ · Tsuzuri", Icon = UiTheme.AppIcon, ClientSize = new(600, 400), MinimumSize = new(560, 360),
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = UiTheme.Font(),
+            BackColor = UiTheme.Background, ForeColor = UiTheme.Ink, AutoScaleDimensions = new(96, 96), AutoScaleMode = AutoScaleMode.Dpi
+        };
+        UiTheme.Window(dialog);
+
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new(24, 22, 24, 20), ColumnCount = 1, RowCount = 7, BackColor = UiTheme.Background };
+        for (int i = 0; i < 5; i++) layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.Percent, 100));
+        layout.RowStyles.Add(new(SizeType.Absolute, 52));
+
+        var heading = UiTheme.Label("クラウドのゲームと同じものですか？", 14.5f, bold: true);
+        heading.Margin = new(0, 0, 0, 6);
+        layout.Controls.Add(heading, 0, 0);
+        var desc = UiTheme.Label("実行ファイル名と製品名が同じゲームがあります。同じエンジンの別の作品でも一致するので、題名で確かめてください。「同じゲーム」にすると、クラウドのセーブとこの PC のセーブを同期します。", 9.5f, UiTheme.Muted);
+        desc.MaximumSize = new(540, 0);
+        desc.Margin = new(0, 0, 0, 14);
+        layout.Controls.Add(desc, 0, 1);
+
+        var adding = UiTheme.Label("追加するゲーム", 8.5f, UiTheme.Muted, bold: true);
+        layout.Controls.Add(adding, 0, 2);
+        var title = UiTheme.Label(identity.DisplayName + "\n" + identity.ExecutablePath, 9.5f);
+        title.MaximumSize = new(540, 0);
+        title.Margin = new(0, 2, 0, 14);
+        layout.Controls.Add(title, 0, 3);
+        layout.Controls.Add(UiTheme.Label("クラウドにあるゲーム（この PC では未設定）", 8.5f, UiTheme.Muted, bold: true), 0, 4);
+
+        var list = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Margin = new(0, 2, 0, 0), BackColor = Color.Transparent };
+        var choices = candidates.Select(game => new RadioButton
+        {
+            Text = game.DisplayName, Tag = game, AutoSize = true, UseMnemonic = false, Checked = candidates.Length == 1,
+            ForeColor = UiTheme.Ink, Font = UiTheme.Font(9.5f), Margin = new(2, 2, 0, 4)
+        }).ToArray();
+        list.Controls.AddRange(choices);
+        layout.Controls.Add(list, 0, 5);
+
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Margin = new(0), Padding = new(0, 14, 0, 0), BackColor = Color.Transparent };
+        var other = UiTheme.Button("別のゲームとして登録", ButtonVariant.Primary); other.Size = new(178, 38); other.DialogResult = DialogResult.No;
+        var match = UiTheme.Button("選んだゲームと同じ", ButtonVariant.Secondary); match.Size = new(164, 38); match.DialogResult = DialogResult.Yes;
+        var cancel = UiTheme.Button("キャンセル", ButtonVariant.Ghost); cancel.Size = new(100, 38); cancel.DialogResult = DialogResult.Cancel;
+        foreach (var button in new[] { other, match, cancel }) { button.Margin = new(8, 0, 0, 0); actions.Controls.Add(button); }
+        void UpdateMatch() => match.Enabled = choices.Any(c => c.Checked);
+        foreach (var choice in choices) choice.CheckedChanged += (_, _) => UpdateMatch();
+        UpdateMatch();
+        layout.Controls.Add(actions, 0, 6);
+        dialog.Controls.Add(layout);
+        dialog.AcceptButton = other;
+        dialog.CancelButton = cancel;
+        dialog.Shown += (_, _) => other.Focus();
+
+        var answer = dialog.ShowDialog(this);
+        same = answer == DialogResult.Yes ? (CloudGame)choices.First(c => c.Checked).Tag! : null;
+        return answer is DialogResult.Yes or DialogResult.No ? answer : DialogResult.Cancel;
+    }
+
+    // The executable name is checked by the callers; with a shared engine it fits every title, so a differing title is asked about.
+    private bool ConfirmTitle(CloudGame game, GameIdentity identity) => GameMatching.Compare(game, identity) == GameMatch.Same ||
+        MessageBox.Show(this, "選んだ実行ファイルの題名か製品名が、登録と違います。\n\n登録名: " + game.DisplayName + "\n選んだゲーム: " + identity.DisplayName + "\n" + identity.ExecutablePath +
+            "\n\n同じゲームとして使いますか？ 別のゲームだと、セーブが混ざります。", "ゲームの確認", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.OK;
 
     private async Task SetupAsync(CloudGame cloud, GameIdentity? identity = null)
     {
         if (runtime.Repository.Library.Games.Any(g => g.Definition.GameId == cloud.GameId)) throw new UserError("この PC では設定済みです。");
+        bool picked = identity is null;
         if (identity is null)
         {
             string? selected = PickExecutable(cloud.DisplayName + " の実行ファイルを選んでください");
@@ -211,6 +280,7 @@ public sealed partial class MainForm
         }
         if (!cloud.ExecutableName.Equals(Path.GetFileName(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase))
             throw new UserError("クラウドに登録された実行ファイル名（" + cloud.ExecutableName + "）と一致しません。");
+        if (picked && !ConfirmTitle(cloud, identity)) { operationCanceled = true; return; }
         var locations = ResolveLocations(cloud, identity);
         if (locations is null) { operationCanceled = true; return; }
         var game = new LocalGame
@@ -231,6 +301,7 @@ public sealed partial class MainForm
         var identity = (await Task.Run(() => runtime.Detector.Detect(selected))).Identity;
         if (!existing.Definition.ExecutableName.Equals(Path.GetFileName(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase))
             throw new UserError("登録された実行ファイル名（" + existing.Definition.ExecutableName + "）と一致しません。");
+        if (!ConfirmTitle(existing.Definition, identity)) { operationCanceled = true; return; }
         var locations = ResolveLocations(existing.Definition, identity, existing.Locations);
         if (locations is null) { operationCanceled = true; return; }
         var updated = existing with

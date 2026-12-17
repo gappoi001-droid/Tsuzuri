@@ -72,7 +72,9 @@ public sealed class CloudCatalog
     private static void ValidateGame(CloudGame game, string[] parts)
     {
         LocalRepository.ValidateGameId(game.GameId);
-        if (game.GameId != parts[3] || game.Locations.Length == 0 || game.Locations.Select(l => l.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != game.Locations.Length)
+        if (game.GameId != parts[3] || game is { DisplayName: null } or { ExecutableName: null } or { ProductName: null } or { Engine: null } ||
+            game.Locations is null or { Length: 0 } || game.Locations.Any(l => l is null or { Id: null } or { Base: null } or { RelativePath: null }) ||
+            game.Locations.Select(l => l.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != game.Locations.Length)
             throw new UserError("ゲーム定義が不正です。");
     }
     // A saved definition counts only at the same revision and content as the listing, and is checked like a download.
@@ -87,7 +89,13 @@ public sealed class CloudCatalog
     private async Task<CatalogCache?> ReadCacheAsync(CancellationToken ct)
     {
         if (cachePath is null || !File.Exists(cachePath)) return null;
-        try { return await JsonFormat.ReadAsync<CatalogCache>(cachePath, ct); }
+        try
+        {
+            var cache = await JsonFormat.ReadAsync<CatalogCache>(cachePath, ct);
+            // Fields missing from a damaged file come back as null.
+            return new((cache.Markers ?? []).Where(m => m is { Path: not null, Rev: not null, ContentHash: not null, Complete: not null }).ToArray(),
+                (cache.Games ?? []).Where(g => g is { Path: not null, Rev: not null, ContentHash: not null, Game: not null }).ToArray());
+        }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or UserError or NotSupportedException) { return null; }
     }
     private async Task WriteCacheAsync(CancellationToken ct)

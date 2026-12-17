@@ -147,10 +147,10 @@ public sealed class OAuthLoopback : IDisposable
                 string[] line = request.Split("\r\n", 2)[0].Split(' ');
                 var decision = line.Length == 3 && request.Contains("\r\n\r\n", StringComparison.Ordinal)
                     ? CallbackProcessor.Process(line[0], line[1], state) : new CallbackDecision(400);
-                string message = decision.Complete
-                    ? "受け付けました。このタブを閉じ、コマンド画面で結果を確認してください。"
+                string message = decision.Denied ? "Dropbox への接続は許可されませんでした。このタブを閉じて、Tsuzuri に戻ってください。"
+                    : decision.Complete ? "Dropbox の許可を受け付けました。このタブを閉じて、Tsuzuri に戻ってください。"
                     : "このリクエストは受け付けられません。";
-                byte[] body = Encoding.UTF8.GetBytes("<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>VNsave</title><p>" + message + "</p></html>");
+                byte[] body = Encoding.UTF8.GetBytes("<!doctype html><html lang=\"ja\"><meta charset=\"utf-8\"><title>Tsuzuri</title><p>" + message + "</p></html>");
                 byte[] header = Encoding.ASCII.GetBytes($"HTTP/1.1 {decision.StatusCode} {Reason(decision.StatusCode)}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {body.Length}\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\nReferrer-Policy: no-referrer\r\n\r\n");
                 await stream.WriteAsync(header, requestTimeout.Token);
                 await stream.WriteAsync(body, requestTimeout.Token);

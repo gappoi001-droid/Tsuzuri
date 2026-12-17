@@ -95,19 +95,26 @@ public sealed class LocalRepository(string root)
     public Library Library { get; private set; } = new();
     public async Task LoadAsync(CancellationToken ct = default)
     {
-        if (File.Exists(GamesPath)) Library = await JsonFormat.ReadAsync<Library>(GamesPath, ct);
+        if (!File.Exists(GamesPath)) return;
+        Library? read = null;
+        try { read = await JsonFormat.ReadAsync<Library>(GamesPath, ct); }
+        catch (JsonException) { }
+        // "games": null comes back as a null list.
+        if (read?.Games is null || read.Games.Any(g => g?.Definition is null || g.Locations is null))
+            throw new UserError("登録情報を読み込めません。ファイルが壊れている可能性があります（内容は変更していません）。\n" + GamesPath);
+        Library = read;
     }
     public Task SaveAsync(CancellationToken ct = default) => JsonFormat.SaveAtomicAsync(GamesPath, Library, ct);
     public FileStream AcquireLock()
     {
         Directory.CreateDirectory(Root);
         try { return new(Path.Combine(Root, "app.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-        catch (IOException) { throw new UserError("VNsave は既に起動しています。"); }
+        catch (IOException) { throw new UserError("Tsuzuri は既に起動しています。"); }
     }
     public static string RemoteGame(string gameId) { ValidateGameId(gameId); return "/vnsave/games/" + gameId; }
     public static void ValidateGameId(string id)
     {
-        if (id.Length != 32 || id.Any(c => !char.IsAsciiHexDigit(c) || char.IsUpper(c))) throw new UserError("ゲーム ID が不正です。");
+        if (id is null || id.Length != 32 || id.Any(c => !char.IsAsciiHexDigit(c) || char.IsUpper(c))) throw new UserError("ゲーム ID が不正です。");
     }
 }
 

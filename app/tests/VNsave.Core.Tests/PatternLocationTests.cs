@@ -100,6 +100,51 @@ public sealed class PatternLocationTests
     }
 
     [Theory]
+    [InlineData("", Pattern, "savedata", null, true)] // Saves beside the game and its save folder share no file.
+    [InlineData("savedata", null, "", Pattern, true)]
+    [InlineData("", null, "savedata", null, false)]
+    [InlineData("savedata", null, "savedata", "*.sav", false)]
+    [InlineData("", Pattern, "", "*.dat2", false)]
+    [InlineData("", null, "savedata", "*.sav", false)] // The whole parent contains the pattern's files.
+    [InlineData("", Pattern, "savedata", "*.sav", false)]
+    public void OnlyAFolderBelowAPatternMayBeSelectedWithIt(string first, string? firstPattern, string second, string? secondPattern, bool allowed)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "game");
+        Assert.Equal(!allowed, SaveLocationValidator.Conflicts(Path.Combine(root, first), firstPattern, Path.Combine(root, second), secondPattern));
+        Assert.Equal(!allowed, SaveLocationValidator.Conflicts(Path.Combine(root, second), secondPattern, Path.Combine(root, first), firstPattern));
+    }
+
+    [Fact]
+    public async Task APatternAndTheFolderBelowItAreAppliedSeparately()
+    {
+        using var directory = new TempDirectory(); using var handler = new FakeDropboxHandler(); using var http = new HttpClient(handler);
+        var client = new DropboxClient(http, new FakeTokens(), new()); string id = Guid.NewGuid().ToString("N");
+        LocalGame Both(string name, string flags, string slot)
+        {
+            string install = GameFolder(directory, name, flags, null); Directory.CreateDirectory(Path.Combine(install, "savedata"));
+            File.WriteAllText(Path.Combine(install, "savedata", "slot.sav"), slot);
+            var single = Game(directory, install, id);
+            return single with { Definition = single.Definition with { Locations = [.. single.Definition.Locations, new("save2", "Install", "savedata")] },
+                Locations = [.. single.Locations, new("save2", Path.Combine(install, "savedata"))] };
+        }
+        SyncService Service(string app, LocalGame game)
+        {
+            var repository = new LocalRepository(directory.File(app)); repository.Library.Games.Add(game);
+            return new(client, repository, new CloudCatalog(client), new SnapshotStore(client, repository, "account"), new FakeGameProcess(), new(repository.Root, new()));
+        }
+        var first = Both("pc1", "flags v2", "slot v2"); var second = Both("pc2", "flags v1", "slot v1");
+        File.WriteAllText(Path.Combine(second.WorkingDirectory, "savedata", "stale.sav"), "stale");
+        SaveLocationValidator.Validate(first.Locations, []);
+        var before = GameFiles(second.WorkingDirectory).Where(f => !f.Key.StartsWith("savedata", StringComparison.Ordinal)).ToArray();
+        await Service("app1", first).UploadAsync(first);
+        await Service("app2", second).DownloadAsync(second);
+        Assert.Equal("flags v2", File.ReadAllText(Path.Combine(second.WorkingDirectory, "edicius_sf.sav")));
+        Assert.Equal("slot v2", File.ReadAllText(Path.Combine(second.WorkingDirectory, "savedata", "slot.sav")));
+        Assert.False(File.Exists(Path.Combine(second.WorkingDirectory, "savedata", "stale.sav")));
+        Assert.Equal(before, GameFiles(second.WorkingDirectory).Where(f => !f.Key.StartsWith("savedata", StringComparison.Ordinal)).ToArray());
+    }
+
+    [Theory]
     [InlineData("script.rpyc", false)] // A Ren'Py game folder with loose compiled scripts.
     [InlineData("scene.int", false)]
     [InlineData("save01.bin", true)] // Saves may use .bin, which only a pattern refuses.

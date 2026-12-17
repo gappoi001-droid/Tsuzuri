@@ -247,6 +247,16 @@ internal static class UiTheme
             e.Graphics.FillPath(brush, path);
         }
 
+        // The default mark is a dark image on a highlighted box, which the night palette hides.
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            float size = Math.Min(e.ImageRectangle.Width, e.ImageRectangle.Height);
+            float x = e.ImageRectangle.X + (e.ImageRectangle.Width - size) / 2f, y = (e.Item.Height - size) / 2f;
+            using var pen = new Pen(AccentText, Math.Max(1.6f, size / 9f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            g.DrawLines(pen, [new PointF(x + size * 0.22f, y + size * 0.52f), new PointF(x + size * 0.42f, y + size * 0.70f), new PointF(x + size * 0.78f, y + size * 0.30f)]);
+        }
+
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y = e.Item.Height / 2;

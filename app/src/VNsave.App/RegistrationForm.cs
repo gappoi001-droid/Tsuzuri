@@ -102,7 +102,7 @@ public sealed class RegistrationForm : Form
         folders.MouseLeave += (_, _) => UpdateHover(-1);
 
         foreach (var candidate in detection.Candidates.OrderByDescending(c => c.HasFiles).ThenByDescending(c => c.LastWriteUtc))
-            AddCandidate(candidate, candidate.HasFiles && !detection.Candidates.Any(other => other.HasFiles && other.Path.Length > candidate.Path.Length && PathSafety.Overlaps(other.Path, candidate.Path)));
+            AddCandidate(candidate, candidate.HasFiles && !detection.Candidates.Any(other => other.HasFiles && other.Path.Length > candidate.Path.Length && SaveLocationValidator.Conflicts(other.Path, other.Pattern, candidate.Path, candidate.Pattern)));
 
         var bodyCard = new RoundedCard { Dock = DockStyle.Fill, Padding = new(2, 4, 2, 4), Margin = new(0) };
         empty.AutoSize = false; empty.Dock = DockStyle.Fill; empty.TextAlign = ContentAlignment.MiddleCenter;
@@ -366,7 +366,7 @@ public sealed class RegistrationForm : Form
         preview.Margin = new(2, 4, 0, 0);
         layout.Controls.Add(preview, 0, 3);
 
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new(0, 6, 0, 0), BackColor = Color.Transparent };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Margin = new(0), Padding = new(0, 6, 0, 0), BackColor = Color.Transparent };
         var ok = UiTheme.Button("追加する", ButtonVariant.Primary);
         ok.Size = new(116, 36);
         var cancel = UiTheme.Button("キャンセル", ButtonVariant.Secondary);
@@ -385,9 +385,9 @@ public sealed class RegistrationForm : Form
                 preview.ForeColor = count > 0 ? UiTheme.Green : UiTheme.Muted;
                 ok.Enabled = true;
             }
-            catch (UserError err)
+            catch (Exception err) when (err is UserError or IOException or UnauthorizedAccessException)
             {
-                preview.Text = err.Message;
+                preview.Text = err is UserError ? err.Message : "フォルダを読み取れませんでした。アクセス権を確認してください。";
                 preview.ForeColor = UiTheme.Red;
                 ok.Enabled = false;
             }

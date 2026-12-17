@@ -119,16 +119,19 @@ public sealed partial class MainForm : Form
             await RunAsync(async () =>
             {
                 try { await Task.Run(() => runtime.InitializeAsync(closing.Token)); }
-                finally { initialized = true; }
+                finally { initialized = runtime.Ready; }
             }, "ライブラリを読み込みました。", "ライブラリを読み込んでいます…",
                 offlineMessage: "オフラインです。この PC のセーブで遊べます。つながったら自動で同期します。");
-            if (!IsDisposed) { grid.Focus(); detailScroll.AutoScrollPosition = Point.Empty; }
+            if (IsDisposed) return;
+            // Already running, or the registrations could not be read: the error was shown, and nothing here may run on an empty library.
+            if (!runtime.Ready) { Close(); return; }
+            grid.Focus(); detailScroll.AutoScrollPosition = Point.Empty;
         };
         FormClosing += (_, e) =>
         {
             if (busy && MessageBox.Show(this, "現在の処理を中断して Tsuzuri を閉じますか？\nゲームは終了しませんが、終了後の自動アップロードも停止します。", "処理中です", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
             { e.Cancel = true; return; }
-            SaveWindowState();
+            if (runtime.Ready) SaveWindowState();
             closing.Cancel();
         };
         UpdateButtons();
@@ -265,6 +268,7 @@ public sealed partial class MainForm : Form
         AddSortOption("最近プレイした順", SortOrderMode.Recent);
         AddSortOption("名前順", SortOrderMode.Name);
         AddSortOption("プレイ時間が長い順", SortOrderMode.PlayTime);
+        sortMenu.ShowCheckMargin = true;
         sortMenu.Opening += (_, _) =>
         {
             for (int i = 0; i < sortMenu.Items.Count; i++)
@@ -275,7 +279,8 @@ public sealed partial class MainForm : Form
 
         upload.Click += async (_, _) => await RunAsync(async () =>
         {
-            var game = RequireLocal(); await Task.Run(() => runtime.Service().UploadAsync(game, closing.Token));
+            var game = RequireLocal();
+            await Task.Run(async () => { await runtime.CheckConnectionAsync(closing.Token); await runtime.Service().UploadAsync(game, closing.Token); });
         }, "この PC のセーブをアップロードしました。", "セーブをアップロードしています…", true);
         download.Click += async (_, _) =>
         {
@@ -425,6 +430,7 @@ public sealed partial class MainForm : Form
         catch (Exception error)
         {
             string messageText = runtime.Redactor.FormatError(error);
+            if (IsOffline(error)) runtime.MarkConnectionFailed();
             if (selected is not null) runtime.Errors[selected.Definition.GameId] = messageText;
             lastError = messageText; SetActivity("要確認", messageText, error: true);
             try { runtime.Log.Write(messageText); } catch (IOException) { }
@@ -708,10 +714,18 @@ public sealed partial class MainForm : Form
         savePathStack.ResumeLayout(true);
     }
 
+    // Opening can fail for reasons outside Tsuzuri, such as no app being associated with .log files.
+    private void Open(ProcessStartInfo target)
+    {
+        try { Process.Start(target)?.Dispose(); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        { MessageBox.Show(this, "開けませんでした。\n" + target.FileName + "\n" + error.Message, "開けませんでした", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    }
+
     private void OpenGameFolder(LocalGame game)
     {
         if (Path.GetDirectoryName(game.ExecutablePath) is { } folder && Directory.Exists(folder))
-            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+            Open(new ProcessStartInfo(folder) { UseShellExecute = true });
         else
             MessageBox.Show(this, "ゲームフォルダが見つかりませんでした。\n" + game.ExecutablePath, "ゲームフォルダ");
     }
@@ -724,15 +738,15 @@ public sealed partial class MainForm : Form
         if (location.Pattern is not null)
             try { save = SaveFiles.Matching(location.Path, location.Pattern).FirstOrDefault(); }
             catch (Exception error) when (error is UserError or IOException or UnauthorizedAccessException) { }
-        Process.Start(save is null ? new ProcessStartInfo(location.Path) { UseShellExecute = true } : new ProcessStartInfo("explorer.exe", "/select,\"" + save + "\""));
+        Open(save is null ? new ProcessStartInfo(location.Path) { UseShellExecute = true } : new ProcessStartInfo("explorer.exe", "/select,\"" + save + "\""));
     }
 
     private void OpenActivityLog()
     {
         string logFile = Path.Combine(runtime.Repository.Root, "logs", "vnsave.log");
         string logDir = Path.Combine(runtime.Repository.Root, "logs");
-        if (File.Exists(logFile)) Process.Start(new ProcessStartInfo(logFile) { UseShellExecute = true });
-        else if (Directory.Exists(logDir)) Process.Start(new ProcessStartInfo(logDir) { UseShellExecute = true });
+        if (File.Exists(logFile)) Open(new ProcessStartInfo(logFile) { UseShellExecute = true });
+        else if (Directory.Exists(logDir)) Open(new ProcessStartInfo(logDir) { UseShellExecute = true });
         else MessageBox.Show(this, "まだログは記録されていません。", "動作ログ");
     }
 

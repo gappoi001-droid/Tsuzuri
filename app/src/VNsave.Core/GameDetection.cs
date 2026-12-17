@@ -75,7 +75,7 @@ public sealed record SaveCandidate(string Path, string Reason, bool Exists = tru
                 if (file.LastWriteTimeUtc > latest) latest = file.LastWriteTimeUtc;
             }
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or UserError) { }
         return new(path, reason, true, count, count > 0 ? new DateTimeOffset(latest, TimeSpan.Zero) : null, capped, pattern);
     }
     public string Summary => !Exists ? "未作成" : FileCount == 0 ? "空"
@@ -171,12 +171,8 @@ public sealed partial class GameDetector(KnownFolders known)
             var inspected = SaveCandidate.Inspect(directory, reason, pattern);
             if (required || inspected.HasFiles) candidates[key] = inspected;
         }
-        bool HasFilesMatching(string subDir, string searchPattern)
-        {
-            string full = string.IsNullOrEmpty(subDir) ? directory : Path.Combine(directory, subDir);
-            try { return Directory.Exists(full) && Directory.EnumerateFiles(full, searchPattern).Any(); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
-        }
+        bool HasFilesMatching(string subDir, string searchPattern) =>
+            EngineConfigs.HasFiles(string.IsNullOrEmpty(subDir) ? directory : Path.Combine(directory, subDir), searchPattern);
 
         // 1. KiriKiri 2 / KiriKiri Z (吉里吉里)
         if (HasFilesMatching("", "*.xp3") || HasFilesMatching("archive", "*.xp3") || HasFilesMatching("patch", "*.xp3") ||
@@ -221,7 +217,10 @@ public sealed partial class GameDetector(KnownFolders known)
                 string renpyRoot = Path.Combine(roaming, "RenPy");
                 string? saveName = EngineConfigs.FindRenpy(directory).SaveDirectory;
                 if (saveName is not null)
-                    Add(PathSafety.Under(renpyRoot, saveName), "Ren'Py config.save_directory", true);
+                {
+                    try { Add(PathSafety.Under(renpyRoot, saveName), "Ren'Py config.save_directory", true); }
+                    catch (UserError) { }
+                }
                 if (Directory.Exists(renpyRoot))
                 {
                     foreach (string folder in SafeDirectories(renpyRoot))
@@ -544,14 +543,14 @@ public sealed partial class GameDetector(KnownFolders known)
             {
                 string firstName = Path.GetFileName(first);
                 if (Matches(firstName, identity)) Add(first, item.Key + " の名前一致");
-                if ((File.GetAttributes(first) & FileAttributes.ReparsePoint) != 0) continue;
+                if (IsLinkOrUnreadable(first)) continue;
 
                 bool isHub = HubFolderNames.Contains(firstName);
                 foreach (string second in SafeDirectories(first))
                 {
                     string secondName = Path.GetFileName(second);
                     if (Matches(secondName, identity)) Add(second, item.Key + " の 1 段下の名前一致");
-                    if (!isHub || (File.GetAttributes(second) & FileAttributes.ReparsePoint) != 0) continue;
+                    if (!isHub || IsLinkOrUnreadable(second)) continue;
 
                     foreach (string third in SafeDirectories(second))
                         if (Matches(Path.GetFileName(third), identity)) Add(third, item.Key + " (" + firstName + ") 内の名前一致");
@@ -600,15 +599,22 @@ public sealed partial class GameDetector(KnownFolders known)
         return null;
     }
 
-    private static IEnumerable<string> SafeDirectories(string path, string pattern = "*")
+    // Read in full here, so an error while listing is caught here too.
+    private static string[] SafeDirectories(string path, string pattern = "*")
     {
         try
         {
             return Directory.Exists(path)
-                ? Directory.EnumerateDirectories(path, pattern, new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System })
+                ? Directory.GetDirectories(path, pattern, new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System })
                 : [];
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    private static bool IsLinkOrUnreadable(string path)
+    {
+        try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static readonly HashSet<string> HubFolderNames = new(StringComparer.OrdinalIgnoreCase)
@@ -649,6 +655,8 @@ public sealed partial class GameDetector(KnownFolders known)
 
     public static bool IsEngineName(string name) => EngineNames.Any(engine => name.Contains(engine, StringComparison.OrdinalIgnoreCase));
 
+    // Whether a name can stand for one title, as opposed to an engine's or a generic file name.
+    internal static bool IsTitle(string? name) => UsableName(name);
     private static bool UsableName(string? name) => !string.IsNullOrWhiteSpace(name) && !GenericNames.Contains(name.Trim()) && !IsEngineName(name);
 
     private static bool UsableCompany(string? company) =>
@@ -743,6 +751,15 @@ public sealed partial class GameDetector(KnownFolders known)
 
 public static class SaveLocationValidator
 {
+    // A pattern covers only the files directly in its folder, so a whole folder below it shares nothing with it
+    // (a game folder's "*.sav" and its "savedata"). Every other nesting, and two patterns in one folder, is refused.
+    public static bool Conflicts(string path, string? pattern, string otherPath, string? otherPattern) =>
+        PathSafety.Overlaps(path, otherPath) && !IsFolderBelowPattern(path, pattern, otherPath, otherPattern) &&
+        !IsFolderBelowPattern(otherPath, otherPattern, path, pattern);
+    private static bool IsFolderBelowPattern(string folder, string? folderPattern, string parent, string? parentPattern) =>
+        folderPattern is null && parentPattern is not null &&
+        Path.GetFullPath(folder).StartsWith(Path.GetFullPath(parent).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+        !Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar).Equals(Path.GetFullPath(parent).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
 
     public static void Validate(SaveLocation[] selected, IEnumerable<LocalGame> registered)
     {
@@ -754,7 +771,7 @@ public static class SaveLocationValidator
             if (Path.GetPathRoot(path)!.TrimEnd('\\').Equals(path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) throw new UserError("ドライブ全体は保存先にできません。");
             if (File.Exists(path)) throw new UserError("保存先にはフォルダを指定してください。");
             PathSafety.NoLinks(path);
-            if (selected.Take(i).Concat(registered.SelectMany(g => g.Locations)).Any(s => PathSafety.Overlaps(path, s.Path))) throw new UserError("保存先が他の保存先と重複または入れ子になっています。");
+            if (selected.Take(i).Concat(registered.SelectMany(g => g.Locations)).Any(s => Conflicts(path, selected[i].Pattern, s.Path, s.Pattern))) throw new UserError("保存先が他の保存先と重複または入れ子になっています。");
             long total = 0;
             // A pattern location lives in the game's own folder, so only the matching files are checked, never the game files around them.
             bool whole = selected[i].Pattern is null;

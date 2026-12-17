@@ -21,7 +21,7 @@ public static partial class Tyrano
     public static TyranoConfig? Find(string installDirectory)
     {
         // KiriKiri games also use data/system/Config.tjs; never misidentify a .xp3 KiriKiri game as TyranoScript.
-        if (Directory.Exists(installDirectory) && Directory.EnumerateFiles(installDirectory, "*.xp3").Any())
+        if (EngineConfigs.HasFiles(installDirectory, "*.xp3"))
             return null;
 
         bool webRuntime = LooksLikeWebRuntime(installDirectory) ||

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -26,13 +27,24 @@ public static partial class EngineConfigs
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
     }
 
+    // A file that cannot be read (locked, no access) counts as empty, so one such file does not stop the whole detection.
     public static string ReadText(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        int len = (int)Math.Min(stream.Length, MaxConfigBytes);
-        byte[] bytes = new byte[len];
-        int read = stream.ReadAtLeast(bytes, len, throwOnEndOfStream: false);
-        return DecodeBytes(bytes.AsSpan(0, read));
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            int len = (int)Math.Min(stream.Length, MaxConfigBytes);
+            byte[] bytes = new byte[len];
+            int read = stream.ReadAtLeast(bytes, len, throwOnEndOfStream: false);
+            return DecodeBytes(bytes.AsSpan(0, read));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    public static bool HasFiles(string directory, string pattern)
+    {
+        try { return Directory.Exists(directory) && Directory.EnumerateFiles(directory, pattern).Any(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
     public static string[] ReadLines(string path) =>
@@ -91,15 +103,18 @@ public static partial class EngineConfigs
             if (current.TryGetProperty("unpacked", out var unpacked) && unpacked.ValueKind == JsonValueKind.True) return null;
             if (!current.TryGetProperty("size", out var sizeEl) || !sizeEl.TryGetInt32(out int size) || size <= 0 || size > MaxConfigBytes) return null;
             if (!current.TryGetProperty("offset", out var offEl)) return null;
-            long offset = offEl.ValueKind == JsonValueKind.String ? long.Parse(offEl.GetString()!) : offEl.GetInt64();
-            if (offset < 0 || dataBaseOffset + offset + size > stream.Length) return null;
+            if (!(offEl.ValueKind == JsonValueKind.String
+                ? long.TryParse(offEl.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out long offset)
+                : offEl.TryGetInt64(out offset))) return null;
+            // Subtracted rather than added, since a forged offset near long.MaxValue would overflow the sum.
+            if (offset < 0 || offset > stream.Length - dataBaseOffset - size) return null;
 
             stream.Position = dataBaseOffset + offset;
             byte[] payload = new byte[size];
             int got = stream.ReadAtLeast(payload, size, throwOnEndOfStream: false);
             return DecodeBytes(payload.AsSpan(0, got));
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or FormatException or OverflowException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             return null;
         }
@@ -251,7 +266,7 @@ public static partial class EngineConfigs
             uint slot = BinaryPrimitives.ReadUInt32LittleEndian(header[10..14]);
             uint start = BinaryPrimitives.ReadUInt32LittleEndian(header[14..18]);
             uint length = BinaryPrimitives.ReadUInt32LittleEndian(header[18..22]);
-            if (slot != 1 || length == 0 || length > MaxConfigBytes || start + length > fs.Length) return null;
+            if (slot != 1 || length == 0 || length > MaxConfigBytes || (long)start + length > fs.Length) return null;
 
             fs.Position = start;
             byte[] compressed = new byte[length];
@@ -330,7 +345,7 @@ public static partial class EngineConfigs
                 if (doc.RootElement.TryGetProperty("gameTitle", out var title) && title.GetString() is { Length: > 0 } s)
                     return s.Trim();
             }
-            catch (JsonException) { }
+            catch (Exception error) when (error is JsonException or InvalidOperationException) { }
         }
         return null;
     }

@@ -38,14 +38,20 @@ public sealed class AppRuntime : IDisposable
         Log = new(root, Redactor);
     }
 
+    // True once the lock is held and the settings and registrations are loaded. Before that, or if it failed, the library is
+    // empty and any save would replace the registrations on disk.
+    public bool Ready { get; private set; }
+
     public async Task InitializeAsync(CancellationToken ct)
     {
         appLock = Repository.AcquireLock();
         string config = Path.Combine(Repository.Root, "settings.json");
         if (!File.Exists(config)) await JsonFormat.SaveAtomicAsync(config, AppSettings.Parse(defaults), ct);
-        settings = AppSettings.Load(config);
+        try { settings = AppSettings.Load(config); }
+        catch (System.Text.Json.JsonException) { throw new UserError("接続設定を読み込めません。次のファイルを削除すると、次回の起動で作り直します。\n" + config); }
         await Repository.LoadAsync(ct);
         ResetConnection();
+        Ready = true;
         if (credentials.Read() is not null)
         {
             await CheckConnectionAsync(ct);
@@ -102,7 +108,8 @@ public sealed class AppRuntime : IDisposable
     public bool SignedIn => credentials.Read() is not null;
     // Set when the last check could not reach or use the account, so the header can tell that apart from never connecting.
     public bool ConnectionFailed { get; private set; }
-    public void MarkConnectionFailed() => ConnectionFailed = true;
+    // Only a signed-in connection can fail; without one the header must keep offering to connect.
+    public void MarkConnectionFailed() => ConnectionFailed = SignedIn;
 
     public async Task CheckConnectionAsync(CancellationToken ct)
     {
@@ -140,9 +147,8 @@ public sealed class AppRuntime : IDisposable
         GameDetector.ValidateExecutable(game.ExecutablePath);
         SaveLocationValidator.Validate(game.Locations, Repository.Library.Games);
         if (Repository.Library.Games.Any(g => g.Definition.GameId == game.Definition.GameId)) throw new UserError("このゲームは登録済みです。");
-        var duplicate = Repository.Library.Games.FirstOrDefault(g =>
-            g.Definition.ExecutableName.Equals(game.Definition.ExecutableName, StringComparison.OrdinalIgnoreCase) &&
-            g.Definition.ProductName.Equals(game.Definition.ProductName, StringComparison.OrdinalIgnoreCase));
+        var duplicate = GameMatching.Registered(Repository.Library.Games,
+            new GameIdentity(game.ExecutablePath, game.Definition.DisplayName, game.Definition.ProductName, ""));
         if (duplicate is not null) throw new UserError("同じゲームが登録されています。登録先: " + duplicate.ExecutablePath);
         await CheckConnectionAsync(ct);
         if (newCloudGame) await Catalog.RegisterAsync(game.Definition, ct);

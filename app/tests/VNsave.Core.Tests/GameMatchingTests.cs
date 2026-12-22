@@ -35,6 +35,18 @@ public sealed class GameMatchingTests
     }
 
     [Fact]
+    public void ARegisteredGameUnderAnotherTitleIsAskedAbout()
+    {
+        LocalGame edited = Local(Cloud("My title"), @"D:\old\anemoi\SiglusEngine.exe"), generic = Local(Cloud("Game"), @"D:\old\game\SiglusEngine.exe"),
+            other = Local(Cloud("anemoi", product: "Other"), @"D:\old\other\SiglusEngine.exe");
+        // Not certain enough to refuse, but not silently another game either.
+        Assert.Null(GameMatching.Registered([edited, generic, other], Selected("anemoi")));
+        Assert.Equal([edited, generic], GameMatching.PossiblyRegistered([edited, generic, other], Selected("anemoi")));
+        Assert.Equal([generic], GameMatching.PossiblyRegistered([generic], Selected("Game"))); // Equal, but the name proves nothing.
+        Assert.Empty(GameMatching.PossiblyRegistered([edited], Selected("anemoi", exe: @"D:\new\anemoi.exe")));
+    }
+
+    [Fact]
     public void SharedGamesAreLinkedWithoutAskingOnlyForOneEqualTitle()
     {
         CloudGame anemoi = Cloud("anemoi"), pockets = Cloud("Summer Pockets"), rewrite = Cloud("Rewrite");

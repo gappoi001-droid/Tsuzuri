@@ -187,11 +187,18 @@ public sealed partial class MainForm
         await Task.Run(async () => { await runtime.CheckConnectionAsync(closing.Token); await runtime.Catalog.RefreshAsync(closing.Token); });
         var (shared, certain) = GameMatching.Shared(runtime.Catalog.Games, runtime.Repository.Library.Games, identity);
         if (certain) { await SetupAsync(shared[0], identity); return; }
-        if (shared.Length > 0)
+        var registered = GameMatching.PossiblyRegistered(runtime.Repository.Library.Games, identity);
+        if (shared.Length + registered.Length > 0)
         {
-            var answer = AskSameGame(identity, shared, out var same);
+            var answer = AskSameGame(identity, shared, registered, out object? same);
             if (answer == DialogResult.Cancel) { operationCanceled = true; return; }
-            if (same is not null) { await SetupAsync(same, identity); return; }
+            if (same is CloudGame cloud) { await SetupAsync(cloud, identity); return; }
+            if (same is LocalGame local)
+            {
+                await RelinkGameAsync(local, identity);
+                if (!operationCanceled) { completedMessage = "登録済みのゲームの実行ファイルを更新しました。"; filter.SelectedIndex = 0; search.Clear(); }
+                return;
+            }
         }
         using var dialog = new RegistrationForm(detected);
         if (dialog.ShowDialog(this) != DialogResult.OK) { operationCanceled = true; return; }
@@ -204,25 +211,28 @@ public sealed partial class MainForm
     }
 
     // Setting up the wrong game would put its saves over this one's, so "another game" is the default and the safe answer.
-    private DialogResult AskSameGame(GameIdentity identity, CloudGame[] candidates, out CloudGame? same)
+    // The chosen game is a CloudGame to set up on this PC, or a LocalGame whose executable is the one being added.
+    private DialogResult AskSameGame(GameIdentity identity, CloudGame[] shared, LocalGame[] registered, out object? same)
     {
         using var dialog = new Form
         {
-            Text = "同じゲームですか？ · Tsuzuri", Icon = UiTheme.AppIcon, ClientSize = new(600, 400), MinimumSize = new(560, 360),
+            Text = "同じゲームですか？ · Tsuzuri", Icon = UiTheme.AppIcon, ClientSize = new(600, 460), MinimumSize = new(560, 400),
             StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = UiTheme.Font(),
             BackColor = UiTheme.Background, ForeColor = UiTheme.Ink, AutoScaleDimensions = new(96, 96), AutoScaleMode = AutoScaleMode.Dpi
         };
         UiTheme.Window(dialog);
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new(24, 22, 24, 20), ColumnCount = 1, RowCount = 7, BackColor = UiTheme.Background };
-        for (int i = 0; i < 5; i++) layout.RowStyles.Add(new(SizeType.AutoSize));
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new(24, 22, 24, 20), ColumnCount = 1, RowCount = 6, BackColor = UiTheme.Background };
+        for (int i = 0; i < 4; i++) layout.RowStyles.Add(new(SizeType.AutoSize));
         layout.RowStyles.Add(new(SizeType.Percent, 100));
         layout.RowStyles.Add(new(SizeType.Absolute, 52));
 
-        var heading = UiTheme.Label("クラウドのゲームと同じものですか？", 14.5f, bold: true);
+        var heading = UiTheme.Label("登録済みのゲームと同じものですか？", 14.5f, bold: true);
         heading.Margin = new(0, 0, 0, 6);
         layout.Controls.Add(heading, 0, 0);
-        var desc = UiTheme.Label("実行ファイル名と製品名が同じゲームがあります。同じエンジンの別の作品でも一致するので、題名で確かめてください。「同じゲーム」にすると、クラウドのセーブとこの PC のセーブを同期します。", 9.5f, UiTheme.Muted);
+        var desc = UiTheme.Label("実行ファイル名と製品名が同じゲームがあります。同じエンジンの別の作品でも一致するので、題名で確かめてください。" +
+            (shared.Length > 0 ? "\nクラウドのゲームを選ぶと、そのセーブとこの PC のセーブを同期します。" : "") +
+            (registered.Length > 0 ? "\nこの PC で登録済みのゲームを選ぶと、実行ファイルの場所だけを変えて、同期の記録を引き継ぎます。" : ""), 9.5f, UiTheme.Muted);
         desc.MaximumSize = new(540, 0);
         desc.Margin = new(0, 0, 0, 14);
         layout.Controls.Add(desc, 0, 1);
@@ -233,16 +243,35 @@ public sealed partial class MainForm
         title.MaximumSize = new(540, 0);
         title.Margin = new(0, 2, 0, 14);
         layout.Controls.Add(title, 0, 3);
-        layout.Controls.Add(UiTheme.Label("クラウドにあるゲーム（この PC では未設定）", 8.5f, UiTheme.Muted, bold: true), 0, 4);
 
         var list = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Margin = new(0, 2, 0, 0), BackColor = Color.Transparent };
-        var choices = candidates.Select(game => new RadioButton
+        var choices = new List<RadioButton>();
+        void AddGroup(string heading, IEnumerable<(string Text, string? Path, object Game)> games)
         {
-            Text = game.DisplayName, Tag = game, AutoSize = true, UseMnemonic = false, Checked = candidates.Length == 1,
-            ForeColor = UiTheme.Ink, Font = UiTheme.Font(9.5f), Margin = new(2, 2, 0, 4)
-        }).ToArray();
-        list.Controls.AddRange(choices);
-        layout.Controls.Add(list, 0, 5);
+            var label = UiTheme.Label(heading, 8.5f, UiTheme.Muted, bold: true);
+            label.Margin = new(0, choices.Count == 0 ? 0 : 10, 0, 2);
+            list.Controls.Add(label);
+            foreach (var (text, path, game) in games)
+            {
+                var choice = new RadioButton
+                {
+                    Text = text, Tag = game, AutoSize = true, UseMnemonic = false, Checked = shared.Length + registered.Length == 1,
+                    ForeColor = UiTheme.Ink, Font = UiTheme.Font(9.5f), Margin = new(2, 2, 0, path is null ? 4 : 0)
+                };
+                choices.Add(choice); list.Controls.Add(choice);
+                if (path is null) continue;
+                var place = UiTheme.Label(path, 8.5f, UiTheme.Muted);
+                place.MaximumSize = new(490, 0);
+                place.Margin = new(20, 0, 0, 6);
+                place.Click += (_, _) => choice.Checked = true;
+                list.Controls.Add(place);
+            }
+        }
+        if (shared.Length > 0) AddGroup("クラウドにあるゲーム（この PC では未設定）", shared.Select(g => (g.DisplayName, (string?)null, (object)g)));
+        // A game whose executable is gone is the likely one, so it comes first.
+        if (registered.Length > 0) AddGroup("この PC で登録済みのゲーム", registered.OrderBy(g => File.Exists(g.ExecutablePath)).Select(g =>
+            (g.Definition.DisplayName + (File.Exists(g.ExecutablePath) ? "" : "（元の場所に見つかりません）"), (string?)g.ExecutablePath, (object)g)));
+        layout.Controls.Add(list, 0, 4);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Margin = new(0), Padding = new(0, 14, 0, 0), BackColor = Color.Transparent };
         var other = UiTheme.Button("別のゲームとして登録", ButtonVariant.Primary); other.Size = new(178, 38); other.DialogResult = DialogResult.No;
@@ -252,14 +281,14 @@ public sealed partial class MainForm
         void UpdateMatch() => match.Enabled = choices.Any(c => c.Checked);
         foreach (var choice in choices) choice.CheckedChanged += (_, _) => UpdateMatch();
         UpdateMatch();
-        layout.Controls.Add(actions, 0, 6);
+        layout.Controls.Add(actions, 0, 5);
         dialog.Controls.Add(layout);
         dialog.AcceptButton = other;
         dialog.CancelButton = cancel;
         dialog.Shown += (_, _) => other.Focus();
 
         var answer = dialog.ShowDialog(this);
-        same = answer == DialogResult.Yes ? (CloudGame)choices.First(c => c.Checked).Tag! : null;
+        same = answer == DialogResult.Yes ? choices.First(c => c.Checked).Tag : null;
         return answer is DialogResult.Yes or DialogResult.No ? answer : DialogResult.Cancel;
     }
 
@@ -302,6 +331,11 @@ public sealed partial class MainForm
         if (!existing.Definition.ExecutableName.Equals(Path.GetFileName(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase))
             throw new UserError("登録された実行ファイル名（" + existing.Definition.ExecutableName + "）と一致しません。");
         if (!ConfirmTitle(existing.Definition, identity)) { operationCanceled = true; return; }
+        await RelinkGameAsync(existing, identity);
+    }
+
+    private async Task RelinkGameAsync(LocalGame existing, GameIdentity identity)
+    {
         var locations = ResolveLocations(existing.Definition, identity, existing.Locations);
         if (locations is null) { operationCanceled = true; return; }
         var updated = existing with

@@ -39,6 +39,31 @@ public sealed class DamagedInputTests
     }
 
     [Theory]
+    [InlineData("resources/app/data/system/Config.tjs")]
+    [InlineData("data/system/Config.tjs")]
+    public void ALockedTyranoConfigIsNotReportedAsUnsupported(string relative)
+    {
+        using var directory = new TempDirectory(); string install = directory.File("Novel"), config = Path.Combine(install, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        File.WriteAllBytes(Path.Combine(install, "Novel.exe"), [0]); File.WriteAllBytes(Path.Combine(install, "nw.dll"), [0]);
+        File.WriteAllBytes(Path.Combine(install, "novel_sf.sav"), [1]);
+        File.WriteAllText(config, ";configSave=file\n;projectID=novel\n;System.title=Title\n");
+        var detector = new GameDetector(Fixtures.Known(directory)); string exe = Path.Combine(install, "Novel.exe");
+        using (new FileStream(config, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var locked = detector.Detect(exe);
+            Assert.DoesNotContain("未対応", locked.Engine, StringComparison.Ordinal);
+            Assert.Contains(locked.Candidates, c => c is { Pattern: "*.sav", FileCount: 1 });
+        }
+        var result = detector.Detect(exe);
+        Assert.Equal("TyranoScript", result.Engine); Assert.Equal("Title", result.Identity.DisplayName);
+        Assert.Contains(result.Candidates, c => c is { Pattern: "novel_*.sav", FileCount: 1 });
+        // A readable config that says nothing about files does mean the browser.
+        File.WriteAllText(config, ";configSave=webstorage\n");
+        Assert.Contains("未対応", detector.Detect(exe).Engine, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("CON")]
     [InlineData("Novel.")]
     public void AnUnusableRenpySaveNameDoesNotStopDetection(string name)

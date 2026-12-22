@@ -69,7 +69,7 @@ public sealed partial class MainForm : Form
     private readonly Dictionary<string, Image?> icons = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Row> rows = [];
     private bool busy, initialized, rebuilding, operationCanceled;
-    private string? lastError, preferredSelection;
+    private string? lastError, preferredSelection, completedMessage;
     private SortOrderMode sortMode = SortOrderMode.Recent;
     private int hoveredRow = -1;
     private bool hoveredAction;
@@ -410,7 +410,7 @@ public sealed partial class MainForm : Form
     private async Task RunAsync(Func<Task> action, string message, string processing, bool gameOperation = false, string? offlineMessage = null)
     {
         if (busy) return;
-        busy = true; lastError = null; operationCanceled = false;
+        busy = true; lastError = completedMessage = null; operationCanceled = false;
         var selected = gameOperation ? Selected?.Local : null;
         if (selected is not null) states[selected.Definition.GameId] = "同期中";
         SetActivity("処理中", processing); UpdateButtons();
@@ -419,7 +419,7 @@ public sealed partial class MainForm : Form
             RefreshRows();
             await action();
             if (selected is not null && !operationCanceled) runtime.Errors.Remove(selected.Definition.GameId);
-            SetActivity(operationCanceled ? "待機中" : "完了", operationCanceled ? "操作をキャンセルしました。" : message);
+            SetActivity(operationCanceled ? "待機中" : "完了", operationCanceled ? "操作をキャンセルしました。" : completedMessage ?? message);
         }
         catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
         catch (Exception error) when (offlineMessage is not null && IsOffline(error))

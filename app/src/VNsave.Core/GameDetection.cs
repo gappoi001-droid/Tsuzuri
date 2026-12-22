@@ -50,7 +50,7 @@ public sealed class KnownFolders
 public sealed record GameIdentity(string ExecutablePath, string DisplayName, string ProductName, string CompanyName,
     string Arguments = "", string WorkingDirectory = "");
 public sealed record SaveCandidate(string Path, string Reason, bool Exists = true, int FileCount = 0,
-    DateTimeOffset? LastWriteUtc = null, bool CountCapped = false, string? Pattern = null)
+    DateTimeOffset? LastWriteUtc = null, bool CountCapped = false, string? Pattern = null, bool BrandFolder = false)
 {
     public const int CountLimit = 10_000;
     public bool HasFiles => FileCount > 0;
@@ -82,7 +82,14 @@ public sealed record SaveCandidate(string Path, string Reason, bool Exists = tru
         : $"{FileCount}{(CountCapped ? "+" : "")} ファイル、最終更新 {LastWriteUtc!.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
     public override string ToString() => DisplayPath + "（" + Summary + "）  — " + Reason;
 }
-public sealed record DetectionResult(GameIdentity Identity, string Engine, SaveCandidate[] Candidates);
+public sealed record DetectionResult(GameIdentity Identity, string Engine, SaveCandidate[] Candidates)
+{
+    // Chosen when the dialog opens: folders that hold files, the deepest of nested ones. A brand's folder is only offered,
+    // because the files in it may be another title's.
+    public bool IsPreselected(SaveCandidate candidate) => Usable(candidate) && !Candidates.Any(other => Usable(other) &&
+        other.Path.Length > candidate.Path.Length && SaveLocationValidator.Conflicts(other.Path, other.Pattern, candidate.Path, candidate.Pattern));
+    private static bool Usable(SaveCandidate candidate) => candidate.HasFiles && !candidate.BrandFolder;
+}
 
 public sealed partial class GameDetector(KnownFolders known)
 {
@@ -158,11 +165,17 @@ public sealed partial class GameDetector(KnownFolders known)
         var candidates = new Dictionary<string, SaveCandidate>(StringComparer.OrdinalIgnoreCase);
         string engine = "不明";
 
-        void Add(string path, string reason, bool required = false)
+        void Add(string path, string reason, bool required = false, bool brandFolder = false)
         {
             path = Path.GetFullPath(path);
             if ((required || Directory.Exists(path)) && !candidates.ContainsKey(path))
-                candidates[path] = SaveCandidate.Inspect(path, reason);
+                candidates[path] = SaveCandidate.Inspect(path, reason) with { BrandFolder = brandFolder };
+        }
+        void AddByName(string path, string place)
+        {
+            string name = Path.GetFileName(path);
+            if (Matches(name, TitleKeys(identity))) Add(path, place + "の名前一致");
+            else if (Matches(name, BrandKeys(identity))) Add(path, place + "のブランド名一致（別のゲームのセーブも含むことがあります）", brandFolder: true);
         }
         void AddPattern(string pattern, string reason, bool required = true)
         {
@@ -226,7 +239,7 @@ public sealed partial class GameDetector(KnownFolders known)
                     foreach (string folder in SafeDirectories(renpyRoot))
                     {
                         string folderName = Path.GetFileName(folder);
-                        if (Matches(folderName, identity) || MatchesRenpyTimestamped(folderName, identity))
+                        if (Matches(folderName, TitleKeys(identity)) || MatchesRenpyTimestamped(folderName, identity))
                             Add(folder, "Ren'Py 保存先の名前");
                     }
                 }
@@ -506,7 +519,7 @@ public sealed partial class GameDetector(KnownFolders known)
                 {
                     foreach (string folder in SafeDirectories(godotRoot))
                     {
-                        if (Matches(Path.GetFileName(folder), identity))
+                        if (Matches(Path.GetFileName(folder), TitleKeys(identity)))
                         {
                             Add(folder, "Godot app_userdata");
                             foundExisting = true;
@@ -542,18 +555,17 @@ public sealed partial class GameDetector(KnownFolders known)
             foreach (string first in SafeDirectories(item.Value))
             {
                 string firstName = Path.GetFileName(first);
-                if (Matches(firstName, identity)) Add(first, item.Key + " の名前一致");
+                AddByName(first, item.Key + " ");
                 if (IsLinkOrUnreadable(first)) continue;
 
                 bool isHub = HubFolderNames.Contains(firstName);
                 foreach (string second in SafeDirectories(first))
                 {
-                    string secondName = Path.GetFileName(second);
-                    if (Matches(secondName, identity)) Add(second, item.Key + " の 1 段下の名前一致");
+                    AddByName(second, item.Key + " の 1 段下");
                     if (!isHub || IsLinkOrUnreadable(second)) continue;
 
                     foreach (string third in SafeDirectories(second))
-                        if (Matches(Path.GetFileName(third), identity)) Add(third, item.Key + " (" + firstName + ") 内の名前一致");
+                        AddByName(third, item.Key + " (" + firstName + ") 内");
                 }
             }
         }
@@ -687,11 +699,11 @@ public sealed partial class GameDetector(KnownFolders known)
         return string.IsNullOrWhiteSpace(productName) ? exeName : productName.Trim();
     }
 
-    private static bool Matches(string folderName, GameIdentity identity)
+    private static bool Matches(string folderName, IEnumerable<string?> keys)
     {
         if (string.IsNullOrWhiteSpace(folderName)) return false;
         string normalizedFolder = NormalizeForMatch(folderName);
-        foreach (string? candidate in CandidateKeys(identity))
+        foreach (string? candidate in keys)
         {
             if (string.IsNullOrWhiteSpace(candidate)) continue;
             if (folderName.Equals(candidate, StringComparison.OrdinalIgnoreCase)) return true;
@@ -708,29 +720,27 @@ public sealed partial class GameDetector(KnownFolders known)
         var match = RenpyTimestampSuffix().Match(folderName);
         if (!match.Success) return false;
         string prefix = match.Groups[1].Value;
-        return Matches(prefix, identity);
+        return Matches(prefix, TitleKeys(identity));
     }
 
-    private static IEnumerable<string?> CandidateKeys(GameIdentity identity)
+    private static IEnumerable<string?> TitleKeys(GameIdentity identity)
     {
         yield return identity.DisplayName;
         if (UsableName(identity.ProductName)) yield return identity.ProductName;
+        string? leaf = Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(identity.ExecutablePath)));
+        if (!string.IsNullOrWhiteSpace(leaf) && !GenericNames.Contains(leaf)) yield return leaf;
+    }
+
+    // Names the brand's titles share: the company, and the folder above the install folder (D:\Games\ゆずソフト\千恋＊万花\game.exe -> "ゆずソフト").
+    private static IEnumerable<string?> BrandKeys(GameIdentity identity)
+    {
         if (UsableCompany(identity.CompanyName)) yield return identity.CompanyName;
-        string? installDir = Path.GetDirectoryName(Path.GetFullPath(identity.ExecutablePath));
-        if (installDir is not null)
-        {
-            string leaf = Path.GetFileName(installDir);
-            if (!string.IsNullOrWhiteSpace(leaf) && !GenericNames.Contains(leaf)) yield return leaf;
-            // Also check parent brand folder (e.g. D:\Games\ゆずソフト\千恋＊万花\game.exe -> "ゆずソフト")
-            string? parentDir = Path.GetDirectoryName(installDir);
-            if (parentDir is not null && Path.GetPathRoot(parentDir) != parentDir)
-            {
-                string parentName = Path.GetFileName(parentDir);
-                bool looksLikeGuid = parentName.Length == 32 && parentName.All(char.IsAsciiHexDigit);
-                if (parentName.Length >= 2 && !looksLikeGuid && !NonBrandParentFolders.Contains(parentName) && UsableName(parentName))
-                    yield return parentName;
-            }
-        }
+        string? parentDir = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(identity.ExecutablePath)));
+        if (parentDir is null || Path.GetPathRoot(parentDir) == parentDir) yield break;
+        string parentName = Path.GetFileName(parentDir);
+        bool looksLikeGuid = parentName.Length == 32 && parentName.All(char.IsAsciiHexDigit);
+        if (parentName.Length >= 2 && !looksLikeGuid && !NonBrandParentFolders.Contains(parentName) && UsableName(parentName))
+            yield return parentName;
     }
 
     // Normalizes full-width ASCII to half-width and strips decorative punctuation/whitespace so "千恋*万花" matches "千恋＊万花".

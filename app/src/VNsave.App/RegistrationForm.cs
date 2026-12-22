@@ -102,7 +102,7 @@ public sealed class RegistrationForm : Form
         folders.MouseLeave += (_, _) => UpdateHover(-1);
 
         foreach (var candidate in detection.Candidates.OrderByDescending(c => c.HasFiles).ThenByDescending(c => c.LastWriteUtc))
-            AddCandidate(candidate, candidate.HasFiles && !detection.Candidates.Any(other => other.HasFiles && other.Path.Length > candidate.Path.Length && SaveLocationValidator.Conflicts(other.Path, other.Pattern, candidate.Path, candidate.Pattern)));
+            AddCandidate(candidate, detection.IsPreselected(candidate));
 
         var bodyCard = new RoundedCard { Dock = DockStyle.Fill, Padding = new(2, 4, 2, 4), Margin = new(0) };
         empty.AutoSize = false; empty.Dock = DockStyle.Fill; empty.TextAlign = ContentAlignment.MiddleCenter;

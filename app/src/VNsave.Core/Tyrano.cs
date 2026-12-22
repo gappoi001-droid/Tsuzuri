@@ -32,13 +32,15 @@ public static partial class Tyrano
         {
             string path = Path.Combine(installDirectory, relative.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(path)) continue;
-            string[] lines = EngineConfigs.ReadLines(path);
+            // Without the settings nothing says how the game saves, so it is not reported as saving to the browser.
+            if (EngineConfigs.TryReadText(path) is not { } config) return null;
+            string[] lines = EngineConfigs.SplitLines(config);
             if (!webRuntime && !LooksLikeTyranoConfig(lines)) continue;
             return Parse(lines);
         }
         string asar = Path.Combine(installDirectory, "resources", "app.asar");
         if (File.Exists(asar) && EngineConfigs.TryReadAsarText(asar, "data/system/Config.tjs") is { } text)
-            return Parse(text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None));
+            return Parse(EngineConfigs.SplitLines(text));
         return null;
     }
 

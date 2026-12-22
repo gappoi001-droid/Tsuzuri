@@ -148,6 +148,39 @@ public sealed class DetectionTests
         Assert.False(guess.Exists);
         Assert.Contains(result.Candidates, c => c.Path == Path.GetDirectoryName(real) && c.HasFiles);
     }
+    [Theory]
+    [InlineData("")] // Matched by the folder above the install folder.
+    [InlineData("key")] // Matched by the company name.
+    public void ABrandFolderIsOfferedButNotPreselected(string company)
+    {
+        using var directory = new TempDirectory(); var known = Fixtures.Known(directory); var detector = new GameDetector(known);
+        string install = directory.File(company.Length == 0 ? "key/Summer Pockets" : "Summer Pockets"); Directory.CreateDirectory(install);
+        string exe = Path.Combine(install, "SiglusEngine.exe"); File.WriteAllBytes(exe, [0]); File.WriteAllBytes(Path.Combine(install, "Scene.pck"), [0]);
+        string brand = Path.Combine(known.Paths["Documents"], "key"), other = Path.Combine(brand, "anemoi"), own = Path.Combine(brand, "Summer Pockets");
+        Directory.CreateDirectory(other); File.WriteAllBytes(Path.Combine(other, "save.sav"), [1]);
+        var identity = new GameIdentity(exe, "Summer Pockets", "Siglus", company);
+
+        // Only another title's saves are there: the folder is listed with its files, and nothing is checked.
+        var before = detector.Detect(identity);
+        var candidate = Assert.Single(before.Candidates, c => c.Path == brand);
+        Assert.True(candidate.HasFiles); Assert.True(candidate.BrandFolder);
+        Assert.DoesNotContain(before.Candidates, before.IsPreselected);
+
+        // The title's own folder is checked, and the brand's still is not.
+        Directory.CreateDirectory(own); File.WriteAllBytes(Path.Combine(own, "save.sav"), [2]);
+        var after = detector.Detect(identity);
+        Assert.Equal(own, Assert.Single(after.Candidates, after.IsPreselected).Path);
+    }
+    [Fact]
+    public void ABrandFolderBelowDoesNotUncheckTheTitlesFolder()
+    {
+        SaveCandidate title = new(@"D:\saves\Novel", "", FileCount: 2), brand = new(@"D:\saves\Novel\Company", "", FileCount: 1, BrandFolder: true), save = new(@"D:\saves\Novel\savedata", "", FileCount: 1);
+        var identity = new GameIdentity(@"D:\games\Novel\Novel.exe", "Novel", "Novel", "Company");
+        var result = new DetectionResult(identity, "", [title, brand]);
+        Assert.True(result.IsPreselected(title)); Assert.False(result.IsPreselected(brand));
+        result = new(identity, "", [title, brand, save]); // The deepest folder that is the title's own.
+        Assert.False(result.IsPreselected(title)); Assert.True(result.IsPreselected(save));
+    }
     [Fact]
     public void SteamInstallationIsRejected()
     {

@@ -28,7 +28,10 @@ public static partial class EngineConfigs
     }
 
     // A file that cannot be read (locked, no access) counts as empty, so one such file does not stop the whole detection.
-    public static string ReadText(string path)
+    public static string ReadText(string path) => TryReadText(path) ?? "";
+
+    // Null when the file cannot be read, for callers that conclude something from a setting being absent.
+    public static string? TryReadText(string path)
     {
         try
         {
@@ -38,7 +41,7 @@ public static partial class EngineConfigs
             int read = stream.ReadAtLeast(bytes, len, throwOnEndOfStream: false);
             return DecodeBytes(bytes.AsSpan(0, read));
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return ""; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
     public static bool HasFiles(string directory, string pattern)
@@ -47,8 +50,8 @@ public static partial class EngineConfigs
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public static string[] ReadLines(string path) =>
-        ReadText(path).Split(["\r\n", "\n", "\r"], StringSplitOptions.None);
+    public static string[] ReadLines(string path) => SplitLines(ReadText(path));
+    public static string[] SplitLines(string text) => text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None);
 
     public static string DecodeBytes(ReadOnlySpan<byte> bytes)
     {

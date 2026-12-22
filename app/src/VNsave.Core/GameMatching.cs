@@ -20,6 +20,11 @@ public static class GameMatching
         Path.GetFullPath(g.ExecutablePath).Equals(Path.GetFullPath(identity.ExecutablePath), StringComparison.OrdinalIgnoreCase) ||
         Compare(g.Definition, identity) == GameMatch.Same);
 
+    // Games on this PC with the same executable and product name under another title: another title of the same engine,
+    // or this very game after its title was edited and its folder moved. Only the user can tell.
+    public static LocalGame[] PossiblyRegistered(IEnumerable<LocalGame> local, GameIdentity identity) =>
+        local.Where(g => Compare(g.Definition, identity) == GameMatch.Unsure).ToArray();
+
     // Shared games not set up on this PC yet that the executable may belong to. Equal titles come alone, so a title
     // that matches is never mixed with others that merely use the same engine.
     public static (CloudGame[] Games, bool Certain) Shared(IEnumerable<CloudGame> cloud, IEnumerable<LocalGame> local, GameIdentity identity)

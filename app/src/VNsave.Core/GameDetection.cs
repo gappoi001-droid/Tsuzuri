@@ -17,6 +17,9 @@ public sealed class KnownFolders
         ["Roaming"] = Get("3EB685DB-65F9-4CF6-A03A-E3EF65729F3D"),
         ["Local"] = Get("F1B32785-6FBA-4FCF-9D55-7B8E7F157091"),
         ["LocalLow"] = Get("A520A1A4-1780-4FF6-BD18-167343C5AF16"),
+        // From 1.5.0. Earlier versions do not know these two and ask for the folder on the other PC.
+        ["ProgramData"] = Get("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97"),
+        ["PublicDocuments"] = Get("ED4824AF-DCE4-45A8-81E2-FC7965083634"),
         ["ProgramFiles"] = Get("905E63B6-C1BF-494E-B29C-65B732D3D21A"),
         ["ProgramFilesX86"] = Get("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E")
     });
@@ -141,7 +144,8 @@ public sealed partial class GameDetector(KnownFolders known)
             ?? EngineConfigs.FindRenpy(directory).Title
             ?? EngineConfigs.FindNScripter(directory).Title
             ?? EngineConfigs.FindRpgMakerTitle(directory)
-            ?? EngineConfigs.FindSuikaTitle(directory);
+            ?? EngineConfigs.FindSuikaTitle(directory)
+            ?? EngineConfigs.FindUnityTitle(exe);
 
         string display = configTitle
             ?? (UsableName(info.ProductName) ? info.ProductName!.Trim() : null)
@@ -184,6 +188,13 @@ public sealed partial class GameDetector(KnownFolders known)
             var inspected = SaveCandidate.Inspect(directory, reason, pattern);
             if (required || inspected.HasFiles) candidates[key] = inspected;
         }
+        void AddKnown(KnownPath place, string reason, bool required = true, bool shared = false)
+        {
+            string? root = place.Base == "Install" ? directory : known.Paths.GetValueOrDefault(place.Base);
+            if (root is null) return;
+            try { Add(PathSafety.Under(root, place.RelativePath), reason, required, shared); }
+            catch (UserError) { }
+        }
         bool HasFilesMatching(string subDir, string searchPattern) =>
             EngineConfigs.HasFiles(string.IsNullOrEmpty(subDir) ? directory : Path.Combine(directory, subDir), searchPattern);
 
@@ -194,14 +205,8 @@ public sealed partial class GameDetector(KnownFolders known)
             engine = "吉里吉里";
             Add(Path.Combine(directory, "savedata"), "吉里吉里 .xp3", true);
             if (EngineConfigs.FindKiriKiri(directory) is { SaveBase: { } baseKey, SaveRelativePath: { } relPath })
-            {
-                string? root = baseKey == "Install" ? directory : known.Paths.GetValueOrDefault(baseKey);
-                if (root is not null)
-                {
-                    try { Add(PathSafety.Under(root, relPath), "吉里吉里 Config.tjs", true); }
-                    catch (UserError) { }
-                }
-            }
+                AddKnown(new(baseKey, relPath), "吉里吉里 Config.tjs");
+            if (EngineConfigs.FindKiriKiriDataPath(identity.ExecutablePath) is { } dataPath) AddKnown(dataPath, "吉里吉里 .cf の datapath");
             if (HasFilesMatching("", "*.ksd")) AddPattern("*.ksd", "吉里吉里 .ksd セーブ");
         }
 
@@ -246,8 +251,10 @@ public sealed partial class GameDetector(KnownFolders known)
             }
         }
 
-        // 4. Unity (supports <Exe>_Data or any *_Data/app.info + dedicated save subfolders)
-        if (File.Exists(Path.Combine(directory, "UnityPlayer.dll")))
+        // 4. Unity (supports <Exe>_Data or any *_Data/app.info + dedicated save subfolders). Before 2017.2 there was no UnityPlayer.dll.
+        string unityData = Path.Combine(directory, exeName + "_Data");
+        if (File.Exists(Path.Combine(directory, "UnityPlayer.dll")) || File.Exists(Path.Combine(unityData, "app.info")) ||
+            File.Exists(Path.Combine(unityData, "globalgamemanagers")) || File.Exists(Path.Combine(unityData, "mainData")))
         {
             engine = "Unity";
             string primaryInfo = Path.Combine(directory, exeName + "_Data", "app.info");
@@ -278,6 +285,7 @@ public sealed partial class GameDetector(KnownFolders known)
         if (Tyrano.Find(directory) is { } tyrano)
         {
             engine = tyrano.SavesToFile ? "TyranoScript" : "TyranoScript（ブラウザ保存・未対応）";
+            if (!tyrano.SavesToFile && AddWebStorage()) engine = "TyranoScript（ブラウザ保存）";
             if (tyrano.SavesToFile)
             {
                 Add(Path.Combine(directory, "_storage"), "TyranoScript _storage");
@@ -296,6 +304,15 @@ public sealed partial class GameDetector(KnownFolders known)
                 engine = "Electron / NW.js";
                 AddPattern("*.sav", "実行ファイルと同じフォルダの .sav");
             }
+            if (!candidates.Values.Any(c => c.HasFiles) && AddWebStorage()) engine = "Electron / NW.js";
+        }
+        // Only a folder named like this game is its own for certain. Any other is offered, not chosen.
+        bool AddWebStorage()
+        {
+            if (EngineConfigs.FindWebStorage(directory) is not { } storage) return false;
+            bool own = Matches(storage.RelativePath.Split('/')[0], TitleKeys(identity));
+            AddKnown(storage, own ? "ブラウザ保存（Local Storage）" : "ブラウザ保存（Local Storage。同じ名前で作られた別のゲームと共用のことがあります）", shared: !own);
+            return true;
         }
 
         // 6. BGI / Ethornell (Buriko General Interpreter)
@@ -399,7 +416,8 @@ public sealed partial class GameDetector(KnownFolders known)
         if (HasFilesMatching("", "*.mjo") || (File.Exists(Path.Combine(directory, "scenario.arc")) && (File.Exists(Path.Combine(directory, "stream.arc")) || HasFilesMatching("", "stream*.arc") || HasFilesMatching("", "data0*.arc"))))
         {
             engine = "Majiro";
-            Add(Path.Combine(directory, "save"), "Majiro", true);
+            Add(Path.Combine(directory, "savedata"), "Majiro", true);
+            Add(Path.Combine(directory, "save"), "Majiro save");
             if (HasFilesMatching("", "*.sav")) AddPattern("*.sav", "Majiro .sav セーブ");
         }
 
@@ -419,7 +437,7 @@ public sealed partial class GameDetector(KnownFolders known)
         }
 
         // 19. NScripter / ONScripter (never matches nscript.dat when using top-level patterns!)
-        if (File.Exists(Path.Combine(directory, "nscript.dat")) || File.Exists(Path.Combine(directory, "nscript.___")) || File.Exists(Path.Combine(directory, "onscript.nt3")) ||
+        if (new[] { "nscript.dat", "nscript.___", "nscr_sec.dat", "onscript.nt2", "onscript.nt3", "pscript.dat", "pscript.utf" }.Any(name => File.Exists(Path.Combine(directory, name))) ||
             ((File.Exists(Path.Combine(directory, "0.txt")) || File.Exists(Path.Combine(directory, "00.txt"))) &&
              (File.Exists(Path.Combine(directory, "arc.nsa")) || File.Exists(Path.Combine(directory, "arc.sar")) || File.Exists(Path.Combine(directory, "nsa.dat")))))
         {
@@ -508,7 +526,7 @@ public sealed partial class GameDetector(KnownFolders known)
         }
 
         // 24. Godot Engine (<ExeName>.pck, excluding SiglusEngine's Scene.pck)
-        if (!exeName.Equals("Scene", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(directory, exeName + ".pck")))
+        if (!exeName.Equals("Scene", StringComparison.OrdinalIgnoreCase) && (File.Exists(Path.Combine(directory, exeName + ".pck")) || EngineConfigs.HasEmbeddedGodotPack(identity.ExecutablePath)))
         {
             engine = "Godot Engine";
             if (known.Paths.TryGetValue("Roaming", out string? roamingGodot))
@@ -543,9 +561,32 @@ public sealed partial class GameDetector(KnownFolders known)
             catch (UserError) { }
         }
 
+        // 26. Engines that name the folder after the project or the executable
+        if (EngineConfigs.FindGameMakerName(directory) is { } project)
+        {
+            engine = "GameMaker";
+            AddKnown(new("Local", project), "GameMaker のプロジェクト名");
+        }
+        if (File.Exists(Path.Combine(directory, "libcocos2d.dll")))
+        {
+            engine = "Cocos2d-x";
+            AddKnown(new("Local", exeName), "Cocos2d-x の保存先");
+        }
+        if (EngineConfigs.FindAirId(directory) is { } air)
+        {
+            engine = "Adobe AIR";
+            AddKnown(new("Roaming", air + "/Local Store"), "Adobe AIR Local Store");
+        }
+
+        // 27. Everything else that can be told by its files
+        if (engine == "不明" && EngineMarker.Find(directory) is { } marker)
+        {
+            engine = marker.Engine;
+            foreach (string folder in marker.Folders) Add(Path.Combine(directory, folder), marker.Engine, true);
+        }
+
         // Generic save folder names inside the install directory
-        foreach (string name in new[] { "save", "saves", "savedata", "SaveData", "sav", "UserData", "SaveFiles", "_storage" })
-            Add(Path.Combine(directory, name), "インストール先の保存フォルダ名");
+        foreach (string name in SaveFolderNames) Add(Path.Combine(directory, name), "インストール先の保存フォルダ名");
 
         // KnownFolders (Documents, SavedGames, Roaming, Local, LocalLow):
         // 1st level, 2nd level (<Brand>/<Title>), and 3rd level under well-known game hubs (My Games, vendor folders, etc.)
@@ -577,14 +618,13 @@ public sealed partial class GameDetector(KnownFolders known)
             if (Directory.Exists(virtualPath))
             {
                 Add(virtualPath, "VirtualStore の対応フォルダ");
-                foreach (string name in new[] { "save", "saves", "savedata", "SaveData", "sav", "UserData" })
-                    Add(Path.Combine(virtualPath, name), "VirtualStore の対応先");
+                foreach (string name in SaveFolderNames) Add(Path.Combine(virtualPath, name), "VirtualStore の対応先");
             }
         }
 
-        // Fallback for unrecognized engines that write *.sav directly next to the executable
-        if (engine == "不明" && !candidates.Values.Any(c => c.HasFiles) && HasFilesMatching("", "*.sav"))
-            AddPattern("*.sav", "実行ファイルと同じフォルダの .sav");
+        // Fallback for games that write their saves directly next to the executable
+        if (!candidates.Values.Any(c => c.HasFiles && !c.BrandFolder) && EngineMarker.LooseSavePattern(directory) is { } loose)
+            AddPattern(loose, "実行ファイルと同じフォルダの、セーブらしい名前のファイル");
 
         return new(identity, engine, candidates.Values.ToArray());
     }
@@ -629,6 +669,15 @@ public sealed partial class GameDetector(KnownFolders known)
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
     }
 
+    private static readonly string[] SaveFolderNames =
+    [
+        "save", "saves", "savedata", "save_data", "save data", "savegame", "savegames", "SaveFiles", "sav", "sdata", "UserData", "_storage",
+        "セーブ", "セーブデータ", @"data\save", @"data\savedata"
+    ];
+
+    // A folder may be called after the title with one of these behind it: "Novel_savedata", "Novel セーブデータ".
+    private static readonly HashSet<string> SaveSuffixes = new(StringComparer.Ordinal) { "save", "saves", "savedata", "sav", "savegame", "userdata", "セーブ", "セーブデータ" };
+
     private static readonly HashSet<string> HubFolderNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "My Games", "FAVORITE", "Nitroplus", "Nitro+", "AliceSoft", "CatSystem2",
@@ -656,7 +705,8 @@ public sealed partial class GameDetector(KnownFolders known)
         "game", "games", "nw", "nwjs", "krkr", "renpy", "bin", "binaries", "shipping",
         "x64", "x86", "win64", "win32", "windows", "windowsnoeditor", "app", "data",
         "release", "program", "launcher", "system", "files", "pc", "dl",
-        "cs2", "bgi", "advhd", "suika", "suika-pro", "lightvn", "reallive", "rpg_rt"
+        "cs2", "bgi", "advhd", "suika", "suika-pro", "lightvn", "reallive", "rpg_rt",
+        "start", "startup", "main", "play", "boot", "engine", "malie", "age", "ai5win", "ai6win", "acwin"
     };
 
     private static readonly HashSet<string> NonBrandParentFolders = new(StringComparer.OrdinalIgnoreCase)
@@ -708,7 +758,8 @@ public sealed partial class GameDetector(KnownFolders known)
             if (string.IsNullOrWhiteSpace(candidate)) continue;
             if (folderName.Equals(candidate, StringComparison.OrdinalIgnoreCase)) return true;
             string normCandidate = NormalizeForMatch(candidate);
-            if (normCandidate.Length >= 2 && normalizedFolder.Equals(normCandidate, StringComparison.OrdinalIgnoreCase))
+            if (normCandidate.Length >= 2 && normalizedFolder.StartsWith(normCandidate, StringComparison.Ordinal) &&
+                (normalizedFolder.Length == normCandidate.Length || SaveSuffixes.Contains(normalizedFolder[normCandidate.Length..])))
                 return true;
         }
         return false;
@@ -729,6 +780,9 @@ public sealed partial class GameDetector(KnownFolders known)
         if (UsableName(identity.ProductName)) yield return identity.ProductName;
         string? leaf = Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(identity.ExecutablePath)));
         if (!string.IsNullOrWhiteSpace(leaf) && !GenericNames.Contains(leaf)) yield return leaf;
+        // "SenrenBanka.exe" keeps its saves in "SenrenBanka", whatever the title is in Japanese.
+        string exe = Path.GetFileNameWithoutExtension(identity.ExecutablePath);
+        if (UsableName(exe)) yield return exe;
     }
 
     // Names the brand's titles share: the company, and the folder above the install folder (D:\Games\ゆずソフト\千恋＊万花\game.exe -> "ゆずソフト").

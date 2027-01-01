@@ -17,7 +17,7 @@ public sealed class DetectionTests
     [InlineData("game.hcb", "FVP (FAVORITE)", "save")]
     [InlineData("data1.cpz", "CMVS", "savedata")]
     [InlineData("boot.npa", "Nitroplus", "savedata")]
-    [InlineData("script.mjo", "Majiro", "save")]
+    [InlineData("script.mjo", "Majiro", "savedata")]
     [InlineData("data/archive.noa", "EntisGLS", "save")]
     [InlineData("script.fa", "Escude", "save")]
     [InlineData("live.dll", "LiveMaker", "save")]

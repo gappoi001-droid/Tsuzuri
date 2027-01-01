@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsPackable>false</IsPackable><IsTestProject>true</IsTestProject><UseWPF>true</UseWPF></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5"><IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets><PrivateAssets>all</PrivateAssets></PackageReference>
+    <ProjectReference Include="../../src/VNsave.App/VNsave.App.csproj" /><Using Include="Xunit" /><Using Include="VNsave.Core" /><Using Include="System.IO" /><Using Include="System.Net.Http" />
+    <!-- The Dropbox double of the Core tests. -->
+    <Compile Include="../VNsave.Core.Tests/TestSupport.cs" Link="Core/TestSupport.cs" />
+    <Compile Include="../VNsave.Core.Tests/FakeDropboxListing.cs" Link="Core/FakeDropboxListing.cs" />
+  </ItemGroup>
+</Project>

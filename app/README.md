@@ -1,34 +1,68 @@
 # Tsuzuri
 
-個人利用の Windows 用ランチャーです。[CORE_IMPLEMENTATION.md](../CORE_IMPLEMENTATION.md) に従い、起動前に Dropbox とセーブを同期し、ゲーム終了後に変更をアップロードします。C# / .NET 10 / WinForms を使い、実行時の外部 NuGet 依存はありません。`proto/` へのプロジェクト参照はありません。
+個人利用の Windows 用ランチャーです。[CORE_IMPLEMENTATION.md](../CORE_IMPLEMENTATION.md) に従い、起動前に Dropbox とセーブを同期し、ゲーム終了後に変更をアップロードします。C# / .NET 10 / WPF を使い、実行時の外部 NuGet 依存はありません。`proto/` へのプロジェクト参照はありません。
 
 ## 起動
 
-1.3.0 からアプリの表示名と実行ファイル名は `Tsuzuri` / `Tsuzuri.exe` です。既存のアプリを閉じてから起動してください。設定・接続・ゲーム登録は従来と同じ保存先を使用します。
+`Tsuzuri.exe` を起動します（1 つのファイルだけで動き、.NET のインストールは不要です）。版を入れ替えるときは、動いている Tsuzuri を閉じてから新しいほうを起動してください。設定・接続・ゲーム登録は、どの版でも同じ場所を使います。
 
-左側でゲームを探し、右側の「ゲームを起動」で遊ぶ構成です。手動同期とバックアップは「セーブの操作」、ゲームフォルダ・セーブデータのフォルダを開く操作と、登録情報・登録解除は「その他」にあります。右上の点は Dropbox の状態です（緑: 接続中、赤: 接続できない、灰: 未接続）。オフラインのときは、起動時とゲーム終了後の同期でダイアログを出さず、赤い点と下の一行で知らせます。終了後のセーブは未送信として残り、つながった後の起動時・ゲーム起動時・`F5` で送られます。状態別の絞り込み（すべて / この PC / 要確認）、名前とエンジン名での検索（`Ctrl+F`）、並び替え（最近プレイ順 / 名前順 / プレイ時間順）に対応しています。右上の ☾ / ☀ でダークモードとライトモードをその場で切り替えられます（この PC に記録。未設定なら Windows のアプリ モードに合わせます）。`Ctrl+N` で追加（`.exe` / `.lnk` をウィンドウへドロップしても追加できます）、`F5` でクラウドの一覧を更新し、一覧で `Enter` またはダブルクリックすると選択したゲームを起動できます。ゲームのフォルダを移したときは、「実行ファイルを再指定…」で同期の記録を保ったまま付け直せます。
+1. 「Dropbox につなぐ」を押し、ブラウザで接続を許可します。
+2. 「ゲームを追加」（`Ctrl+N`）で実行ファイルかショートカットを選びます。`.exe` / `.lnk` をウィンドウへ落としても追加できます。セーブの場所が見つからなければ「別のフォルダを選ぶ」で指定します。
+3. 一覧でゲームを選び、「続きから」（初回は「はじめから」）を押します。最新のセーブを取り込んでから起動し、終了後は書き込みが落ち着いてから送ります。一覧で `Enter` またはダブルクリックでも始められます。
+4. 2 台目でも Dropbox につなぐと、1 台目で登録したゲームが「この PC では未設定」と並びます。「この PC で設定する」で実行ファイルを選びます。「ゲームを追加」から選んだときは、実行ファイル名・製品名・題名がすべて同じなら自動で結び付けます。`SiglusEngine.exe` のようにエンジン共通の実行ファイルで題名が違うときは、同じゲームかどうかを確認します。この PC で登録済みのゲームも確認の対象です。
 
-1.4.0 から、吉里吉里・TyranoScript・Ren'Py・Unity に加えて、BGI、Artemis、CatSystem2、YU-RIS、QLIE、AdvHD、FVP、System4、RealLive、CMVS、Nitroplus、Majiro、EntisGLS、Escude、NScripter、LiveMaker、Suika2 / Light.vn、WOLF RPG エディター、RPG ツクール、Godot、Unreal の保存先を候補に出します。ゲーム本体と同じフォルダにセーブを置くエンジンでは、`save*.dat;kidoku.dat` のように `;` で区切ったファイル名のパターンで、セーブだけを対象にします。`.dat`・`.txt`・`.ini` などゲーム本体にも使われる拡張子は、`*.dat` のようには指定できず、先頭に名前が必要です。`;` を含むパターンで登録したゲームは 1.3.x では同期されないため、2 台とも 1.4.0 以降にそろえてください。1.4.3 からは、ゲームフォルダ直下のパターンと、その下のセーブフォルダを同時に登録できます。この組み合わせのゲームは 1.4.2 以前では同期時にエラーで止まるため、2 台とも 1.4.3 以降にそろえてください。
+## 画面
 
-Windows x64 用に発行した一式を置き、`Tsuzuri.exe` を起動します。下記の自己完結型の発行コマンドを使った場合は .NET の別途インストールは不要です。
+左がゲームの一覧、右が選んだゲームです。右側の「セーブの記録」は、どちらの PC でいつ、どれだけ遊んで保存したかを 2 本の線で示し、いまこの PC にあるセーブに印を付けます。
 
-1. 「接続する」でブラウザの Dropbox 認可を行います。試作とは別の資格情報を使うため、本体では初回に認可が必要です。
-2. 「ゲームを追加」で実行ファイルかショートカットを選び、表示名と保存先を登録します。候補がなければ「フォルダを追加」で指定します。
-3. 一覧でゲームを選び「ゲームを起動」を押します。同期後にゲームを起動し、終了後は書き込みが落ち着いてからアップロードします。
-4. 2 台目でも接続すると共有ゲームが「この PC で未設定」と表示されます。「この PC で設定」で実行ファイルと保存先を対応付けます。「ゲームを追加」から選んだときは、実行ファイル名・製品名・題名がすべて同じなら自動で結び付けます。`SiglusEngine.exe` のようにエンジン共通の実行ファイルで題名が違うときは、同じゲームかどうかを確認します（既定は「別のゲームとして登録」）。1.4.4 からは、この PC で登録済みのゲームも確認の対象です。フォルダを移したゲームを追加し直したときは、登録済みのほうを選ぶと、同期の記録を保ったまま実行ファイルの場所だけを変えます。
+| したいこと | 場所 |
+| --- | --- |
+| セーブを手で送る・取り込む、バックアップを開く | 「セーブ」 |
+| ゲームやセーブのフォルダを開く、ゲームの場所を変える、登録情報を見る、登録を外す | 「その他」 |
+| 並び替え（最近遊んだ順・題名順・長く遊んだ順） | 一覧の左上 |
+| 題名・エンジン名で探す | 一覧の右上、`Ctrl+F` |
+| 接続と一覧の更新、接続の解除 | 右上の「Dropbox」。更新は `F5` でも |
+| 明るい画面・暗い画面 | 右上の月・太陽。未設定なら Windows に合わせます |
 
-通信できない起動前には「再試行」「同期せずに起動」「キャンセル」を表示します。競合時の採用は自動です。手動ダウンロードには確認があり、未送信データもバックアップしてから最新を適用します。登録解除はこの PC の登録だけを外し、セーブ・共有ゲーム・履歴は残します。
+Dropbox の横の点は、緑が接続中、赤がつながらない、灰が未接続です。オフラインでも、この PC のセーブで遊べます。起動前の同期ができないときは「もう一度つなぐ」「このまま始める」「やめる」から選びます。終了後のセーブは未送信として残り、次につながったときに送ります。
+
+両方の PC でセーブが変わっていたときは、新しいほうを自動で採用します。上書きする前のセーブは、いつも先に Dropbox へバックアップします。登録を外しても、セーブ・共有ゲーム・履歴は残ります。
+
+## セーブの場所の検出
+
+次のエンジンを見分けて、保存先を候補に出します。
+
+- 国内のエンジン: 吉里吉里、SiglusEngine / RealLive、TyranoScript、BGI、Artemis、CatSystem2、YU-RIS、QLIE、AdvHD、FVP、System4 / System3.x、CMVS、Nitroplus、Majiro、EntisGLS、Escude、NScripter、LiveMaker、Suika2 / Light.vn、Softpal、AGE、MUSICA、NeXAS、rUGP、Malie、CIRCUS、ExHIBIT、AI5WIN / AI6WIN、Leaf / AQUAPLUS、IKURA GDL、ShiinaRio、RScript、Lucifen、YUKA、TanukiSoft、Tactics、GXP、Marble、LucaSystem
+- ゲーム制作ツール・汎用エンジン: RPG ツクール、WOLF RPG エディター、SRPG Studio、Ren'Py、Unity、Unreal、Godot、GameMaker、Cocos2d-x、Adobe AIR、Adventure Game Studio、Electron / NW.js
+
+1.5.0 で増えたエンジンのうち、実際のゲームで確かめたのは Softpal と Majiro（アーカイブの先頭での判別）だけです。エンジンが分からなくても、よくある名前のセーブフォルダ、題名・会社名・実行ファイル名と同じ名前のフォルダ（ドキュメント、保存したゲーム、AppData、ProgramData、パブリックのドキュメント）、実行ファイルの横にあるセーブらしいファイルから候補を探します。
+
+- ゲーム本体と同じフォルダにセーブを置くゲームは、`save*.dat;kidoku.dat` のように `;` で区切ったファイル名のパターンで、セーブだけを対象にします。`.dat`・`.txt`・`.ini` などゲーム本体にも使われる拡張子は、`*.dat` のようには指定できず、先頭に名前が必要です。
+- ブラウザと同じ仕組みで保存するゲーム（TyranoScript の初期設定、Electron / NW.js）は、そのゲーム専用の保存フォルダだと分かるときだけ、初めから選びます。ひな形の名前のままで他のゲームと共用になるフォルダは候補に出しません。
+
+### 2 台の版をそろえる
+
+古い版が混ざると、次のゲームは同期できないことがあります。2 台とも同じ版にしてください。
+
+| 登録の内容 | 必要な版 |
+| --- | --- |
+| `;` を含むパターン | 1.4.0 以降 |
+| ゲームフォルダ直下のパターンと、その下のセーブフォルダの組み合わせ | 1.4.3 以降 |
+| ProgramData・パブリックのドキュメントにあるセーブ | 1.5.0 以降（古い版では場所を手で指定します） |
 
 ## ビルドとテスト
 
 Windows と .NET 10 SDK が必要です。以下は `app/` で実行します。
 
 ```powershell
-dotnet restore VNsave.sln --locked-mode
+dotnet restore VNsave.sln
 dotnet build VNsave.sln -c Release --no-restore
 dotnet test VNsave.sln -c Release --no-build --no-restore
-dotnet publish src/VNsave.App/VNsave.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/win-x64
+dotnet publish src/VNsave.App/VNsave.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o artifacts/win-x64
+.\check.ps1 artifacts/win-x64/Tsuzuri.exe artifacts/check
 ```
+
+画面のテスト（`VNsave.App.Tests`）は、見えない別のデスクトップで本物のウィンドウを動かし、Dropbox とゲームは代役を使います。`check.ps1` は発行した exe を空のデータで一度だけ起動し、画面の画像と結果をフォルダに残して閉じます。
 
 この作業環境では `dotnet` の代わりに `./dotnet.ps1` を使えます。スクリプトは `app/.tools/`、既存の `proto/.tools/`、PATH の順に SDK を探します。後者は開発用 SDK の再利用だけで、アプリのソース参照や実行時依存ではありません。キャッシュと作業ファイルは `app/` 内に置きます。
 
@@ -40,6 +74,7 @@ dotnet publish src/VNsave.App/VNsave.App.csproj -c Release -r win-x64 --self-con
 | 利用する接続設定 | `%LOCALAPPDATA%\VNsave\settings.json`（初回にコピー） |
 | ゲーム登録・端末 ID・前回同期の記録 | 同フォルダの `games.json` |
 | 画面の配色（`dark` / `light`） | 同フォルダの `theme.txt` |
+| 「セーブの記録」に出す内容 | 同フォルダの `record.json`（消しても、次につながったときに作り直す） |
 | ウィンドウの位置と大きさ | 同フォルダの `window.txt`（大きさは 96 DPI 換算） |
 | 読み込み済みのゲーム定義と完了マーカー | 同フォルダの `cloud-cache.json`（Dropbox 上の rev と内容ハッシュが同じ間だけ使い、消しても次の起動で取り直す） |
 | 固定済みの未送信データ | `pending\<game_id>\<snapshot_id>\` |

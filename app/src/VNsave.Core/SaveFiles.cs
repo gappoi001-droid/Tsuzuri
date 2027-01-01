@@ -12,7 +12,8 @@ public static class SaveFiles
     {
         ".exe", ".dll", ".xp3", ".pck", ".arc", ".pak", ".vpk", ".dat2", ".asar",
         ".pfs", ".ypf", ".int", ".pack", ".cpz", ".npa", ".npk", ".noa", ".hcb", ".mjo", ".fa",
-        ".afa", ".ald", ".nsa", ".sar", ".wolf", ".rpa", ".rgssad", ".rgss2a", ".rgss3a", ".rpyc"
+        ".afa", ".ald", ".nsa", ".sar", ".wolf", ".rpa", ".rgssad", ".rgss2a", ".rgss3a", ".rpyc",
+        ".pac", ".paz", ".alf", ".gxp", ".warc", ".lpk", ".mbl", ".rio", ".ici", ".xfl", ".ykc", ".dts", ".rts"
     };
 
     // A pattern also never names these, which sit beside a game's executable. A save folder may hold them, so they do not reject a whole folder.

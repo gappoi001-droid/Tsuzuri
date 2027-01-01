@@ -55,6 +55,7 @@ public static partial class EngineConfigs
 
     public static string DecodeBytes(ReadOnlySpan<byte> bytes)
     {
+        if (DecodeKiriKiriText(bytes) is { } scrambled) return scrambled;
         if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
             return Encoding.UTF8.GetString(bytes[3..]);
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
@@ -136,7 +137,7 @@ public static partial class EngineConfigs
                 continue;
             return ParseKiriKiri(lines);
         }
-        return null;
+        return TryReadXp3Text(Path.Combine(installDirectory, "data.xp3"), "system/Config.tjs") is { } packed ? ParseKiriKiri(SplitLines(packed)) : null;
     }
 
     public static KiriKiriHint ParseKiriKiri(IEnumerable<string> lines)
@@ -161,6 +162,10 @@ public static partial class EngineConfigs
                     saveBase = "Roaming";
                 else if (expr.StartsWith("System.exePath", StringComparison.OrdinalIgnoreCase))
                     saveBase = "Install";
+                else if (expr.StartsWith("System.savedGamesPath", StringComparison.OrdinalIgnoreCase))
+                    saveBase = "SavedGames";
+                else if (expr[0] is '"' or '\'' && !expr.Contains("$(", StringComparison.Ordinal))
+                    saveBase = "Install"; // KAG puts a bare folder name below the game's own folder.
 
                 var literal = QuotedLiteral().Match(expr);
                 if (saveBase is not null && literal.Success)
